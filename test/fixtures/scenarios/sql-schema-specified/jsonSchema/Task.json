@@ -1,0 +1,14 @@
+{
+    "type": "object",
+    "x-documentConfig": {
+        "documentName": "Task",
+        "schema": "kernel",
+        "restApi": { "methods": [] }
+    },
+    "required": ["title"],
+    "properties": {
+        "_id": { "type": "string", "x-format": "PrimaryUUID", "index": true },
+        "title": { "type": "string" },
+        "done": { "type": "boolean", "default": false }
+    }
+}

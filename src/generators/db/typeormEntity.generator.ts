@@ -128,11 +128,24 @@ function mapPropToColumnDef(
     };
 }
 
-function buildLocalRelations(props: Record<string, types.jsonSchemaPropsItem>): typeormModel.ManyToOneRelation[] {
+function buildLocalRelations(
+    props: Record<string, types.jsonSchemaPropsItem>,
+    documentName: string,
+    schemaByName: Map<string, string | undefined>,
+): typeormModel.ManyToOneRelation[] {
+    const localSchema = schemaByName.get(documentName);
     return (Object.keys(props) as string[])
         .filter(key => !!props[key]["x-foreignKey"])
         .map(key => {
             const fk = props[key]["x-foreignKey"]!;
+            // PostgreSQL foreign keys work across schemas, but the generated DDL and the
+            // migration story assume one schema per relation — report it instead of hiding it
+            if ((schemaByName.get(fk.schemaName) ?? "public") !== (localSchema ?? "public")) {
+                log.warn(
+                    `SQL target: ${documentName}.${key} references "${fk.schemaName}" in another PostgreSQL schema `
+                    + `("${localSchema ?? "public"}" -> "${schemaByName.get(fk.schemaName) ?? "public"}") — cross-schema foreign keys are not supported.`
+                );
+            }
             return {
                 propertyName: utils.common.camelCase(fk.schemaName),
                 targetType: fk.schemaName,
@@ -180,6 +193,10 @@ export async function compile(options: {
     const schema = options.jsonSchema as types.jsonSchema;
     const documentName = schema["x-documentConfig"].documentName;
     const tableName = documentName.toLowerCase();
+    const declaredSchema = schema["x-documentConfig"].schema;
+    const schemaByName = new Map(
+        options.allSchemas.map(other => [other["x-documentConfig"].documentName, other["x-documentConfig"].schema]),
+    );
     const uniqueIndexes = schema["x-documentConfig"].uniqueIndex || [];
     const requiredFields: string[] = Array.isArray(schema.required) ? schema.required : [];
 
@@ -195,7 +212,7 @@ export async function compile(options: {
         columns.unshift({ name: "_id", tsType: "string", dbType: "uuid", isPrimary: true, isGenerated: true, nullable: false, isIndex: false, isNested: false, isArray: false });
     }   
 
-    const localRelations = buildLocalRelations(props);
+    const localRelations = buildLocalRelations(props, documentName, schemaByName);
     const foreignRelations = buildForeignRelations(documentName, options.allSchemas);
     const manyToOneRelations = localRelations.filter(r => r.relationType === "many-to-one");
     const oneToManyRelations = foreignRelations.filter(r => r.relationType === "one-to-many");
@@ -219,6 +236,7 @@ export async function compile(options: {
         typeormEntityTemplate({
             documentName,
             tableName,
+            schema: declaredSchema,
             uniqueIndexes,
             columns,
             oneToOneRelations,

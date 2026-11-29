@@ -62,6 +62,7 @@ function buildColumnArgs(col: typeormModel.ColumnDef): string {
 export default function typeormEntityTemplate(options: {
     documentName: string,
     tableName: string,
+    schema?: string,
     uniqueIndexes?: string[][],
     columns: typeormModel.ColumnDef[],
     manyToOneRelations?: typeormModel.ManyToOneRelation[],
@@ -102,8 +103,13 @@ export default function typeormEntityTemplate(options: {
         return `@Unique('${indexName}', [${colList}])`;
     }) ?? [];
 
+    // a named schema replaces the connection default, so the table keeps its own name
+    const tableDecorator = options.schema
+        ? `@Entity({ schema: vexDbSchemas.${options.schema}, name: "${table}" })`
+        : `@Entity("${table}")`;
+
     const classDecorators = [
-        `@Entity("${table}")`,
+        tableDecorator,
         ...uniqueIndexDecorators,
     ].join("\n");
 
@@ -158,7 +164,7 @@ export default function typeormEntityTemplate(options: {
     return `{{headerComment}}
 import { ${typeormImports.join(", ")} } from "typeorm";
 import { ${typeImports} } from "./../_types/${doc}.gen";
-${entityImports.length ? entityImports.join("\n") + "\n" : ""}
+${options.schema ? 'import { vexDbSchemas } from "./../_types/SchemaName.gen";\n' : ""}${entityImports.length ? entityImports.join("\n") + "\n" : ""}
 export * from "./../_types/${doc}.gen";
 
 ${classDecorators}

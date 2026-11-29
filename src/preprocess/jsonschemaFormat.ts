@@ -21,7 +21,7 @@ export function formatJsonSchema(jsonSchemaPath: string, compilerOptions: types.
     }
 
     checkSchemaBasic(jsonSchema, jsonSchemaPath);
-    checkDocumentConfig(jsonSchema, jsonSchemaPath);
+    checkDocumentConfig(jsonSchema, jsonSchemaPath, compilerOptions);
     checkForeignKeyConfig(jsonSchema, jsonSchemaPath);
     checkXFormatType(jsonSchema, jsonSchemaPath);
 
@@ -41,7 +41,11 @@ function checkSchemaBasic(jsonSchema: types.jsonSchema, jsonSchemaPath?: string)
     }
 }
 
-function checkDocumentConfig(jsonSchema: types.jsonSchema, jsonSchemaPath: string): void {
+function checkDocumentConfig(
+    jsonSchema: types.jsonSchema,
+    jsonSchemaPath: string,
+    compilerOptions?: types.compilerOptions,
+): void {
     const fileName = jsonSchemaPath.split("/").pop()?.split(".")[0] || "Unknown_File_Name";
 
     // check documentConfig exist
@@ -70,6 +74,41 @@ function checkDocumentConfig(jsonSchema: types.jsonSchema, jsonSchemaPath: strin
     // check documentConfig format
     if (jsonSchema["x-documentConfig"].documentName != fileName) {
         log.error(`Json Schema Formatting: "${jsonSchemaPath}" x-documentConfig.documentName is not consistant with file name.`);
+    }
+
+    checkDeclaredSchema(jsonSchema, jsonSchemaPath, compilerOptions?.dbType);
+}
+
+/** A PostgreSQL schema name as this generator accepts it: a plain, unquoted identifier. */
+const POSTGRES_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/**
+ * `x-documentConfig.schema` puts the table in a named PostgreSQL schema.
+ *
+ * The generated app interpolates the name into `CREATE SCHEMA IF NOT EXISTS` and the entity
+ * metadata carries it into every DDL statement, so a name that is not a plain identifier is
+ * rejected here instead of failing at generated-app startup.
+ */
+export function checkDeclaredSchema(
+    jsonSchema: types.jsonSchema,
+    jsonSchemaPath: string,
+    dbType?: string,
+): void {
+    const declared = jsonSchema["x-documentConfig"]?.schema;
+    if (declared === undefined) return;
+
+    if (typeof declared !== "string" || !POSTGRES_IDENTIFIER.test(declared)) {
+        log.error(
+            `Json Schema Formatting: "${jsonSchemaPath}" x-documentConfig.schema must be a PostgreSQL identifier `
+            + `matching ${POSTGRES_IDENTIFIER}, got ${JSON.stringify(declared)}.`
+        );
+        return;
+    }
+
+    if (dbType !== "sql") {
+        log.warn(
+            `Json Schema Formatting: "${jsonSchemaPath}" x-documentConfig.schema is ignored — named schemas exist in the SQL target only.`
+        );
     }
 }
 

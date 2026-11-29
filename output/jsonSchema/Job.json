@@ -2,6 +2,7 @@
     "type": "object",
     "x-documentConfig": {
         "documentName": "Job",
+        "schema": "business",
         "dataIsolation": {
             "field": "userId"
         },

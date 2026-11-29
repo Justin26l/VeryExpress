@@ -2,6 +2,7 @@
     "type": "object",
     "x-documentConfig": {
         "documentName": "Package",
+        "schema": "business",
         "restApi": {
             "methods": [
                 "get",

@@ -268,6 +268,8 @@ export interface documentConfig {
     dataIsolation?: DataIsolationConfig;
     /** Current form. Every rule is ANDed into the repository filter. */
     isolation?: IsolationRule[];
+    /** PostgreSQL schema the table lives in. SQL target only; defaults to `public`. */
+    schema?: string;
 }
 
 /**

@@ -21,6 +21,7 @@ import * as controllerGen from "./generators/controller/controllers.generator";
 import * as routeGen from "./generators/routes/routes.generator";
 import * as serverGen from "./generators/app/server.generator";
 import * as typeormEntityGen from "./generators/db/typeormEntity.generator";
+import * as schemaNameGen from "./generators/db/schemaName.generator";
 import * as mongooseModelGen from "./generators/db/mongooseModel.generator";
 import * as interfaceGen from "./generators/interface/generator";
 import * as joinWhitelistRegistryGen from "./generators/middlewares/joinWhitelistRegistry.generator";
@@ -35,6 +36,7 @@ import * as tenantServiceGen from "./generators/services/tenantService.generator
 import * as tenantControllerGen from "./generators/controller/tenantController.generator";
 import * as authenticationGen from "./generators/middlewares/authentication.generator";
 import * as jwtServiceGen from "./generators/services/jwtService.generator";
+import * as vexDbConnectorGen from "./generators/services/vexDbConnector.generator";
 
 /**
  * Templates that exist only when the app has an auth method.
@@ -102,6 +104,10 @@ export async function generate(
     const authenticationEnabled = utils.generator.isAuthenticationEnabled(options);
     const useUserSchema = options.app?.useUserSchema === true;
     const authGate = (templateDir: string) => (entryPath: string): boolean => {
+        // VexDbConnector is a function template: its body depends on whether a document declares a
+        // PostgreSQL schema, which is only known after the schemas are read
+        if (templateDir === "_services" && entryPath === "VexDbConnector.ts") return false;
+
         // `app.useUserSchema` owns this file. A schema already in jsonSchemaDir is never touched:
         // it belongs to the app, and generation treats it as one of its documents.
         if (templateDir === "jsonSchema" && entryPath === "User.json") return useUserSchema;
@@ -187,6 +193,21 @@ export async function generate(
         roleOutDir: dir.roleDir, 
         middlewareDir: dir.middlewareDir,
         compilerOptions: options || utils.generator.defaultCompilerOptions
+    });
+
+    // PostgreSQL schemas declared by the project: the union type, and the connector that creates
+    // them before synchronize builds tables inside them
+    const declaredSchemas = schemaNameGen.collectDeclaredSchemas(documents.map((doc) => doc.schema));
+
+    await schemaNameGen.compile({
+        schemas: documents.map((doc) => doc.schema),
+        typeDir: dir.typeDir,
+        compilerOptions: options || utils.generator.defaultCompilerOptions,
+    });
+
+    await vexDbConnectorGen.compile({
+        serviceDir: dir.serviceDir,
+        schemasDeclared: declaredSchemas.length > 0,
     });
 
     await Promise.all(documents.map( async (doc: { path: string, config: types.documentConfig, schema: types.jsonSchema }) => {

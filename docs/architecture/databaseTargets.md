@@ -15,9 +15,30 @@ pins `type: "postgres"` and the app depends on `pg` only, so column types in the
 
 ### SQL schema creation
 
-Schemas come from TypeORM `synchronize` at generated-app startup, controlled by the `SQL_SYNCHRONIZE` env var and wired in `_services/VexDbConnector.ts`.
+TypeORM `synchronize` builds tables, enums, indexes and constraints from the entity metadata at
+generated-app startup. Table creation alone never creates a PostgreSQL schema: the emitted
+`CREATE TABLE` names the schema (`"kernel"."task"`) and PostgreSQL rejects it with
+`schema "kernel" does not exist` (SQLSTATE `3F000`) when the schema is absent.
 
-The Knex-based `src/generators/db/sqlMigration.generator.ts` is **legacy/disabled**. Both its import and its call in `src/index.ts` are commented out, along with the `sqlMigrations` runner in `VexDbConnector.ts`. Do not treat it as live code.
+`x-documentConfig.schema` therefore gets two pieces of generated output:
+
+| Output | Purpose |
+|---|---|
+| `_models/{Document}Model.gen.ts` | `@Entity({ schema: vexDbSchemas.kernel, name: "task" })` — metadata carries the schema into every DDL statement |
+| `_services/VexDbConnector.gen.ts` | creates each declared schema (`CREATE SCHEMA IF NOT EXISTS`) after connecting and, when the project declares one, runs `synchronize()` explicitly after that |
+
+`_types/SchemaName.gen.ts` holds the union of the declared schemas and the runtime list
+`vexDbSchemas`, which the connector imports. `synchronize` stays controlled by the `SQL_SYNCHRONIZE`
+env var; the connector turns the option off and calls `ds.synchronize()` itself only when a
+document declares a schema, so the schema creation cannot be skipped. `public` is never created.
+
+A project that declares no schema emits the connector without that step, and `synchronize` keeps
+running inside `initialize()` as before.
+
+`VexDbConnector` is a function template (`src/generators/services/vexDbConnector.template.ts`), not
+a static copy: the schema step and the `SchemaName` import exist only in projects that declare one.
+
+The Knex-based `src/generators/db/sqlMigration.generator.ts` is **legacy/disabled**. Both its import and its call in `src/index.ts` are commented out. Do not treat it as live code.
 
 ## Repository adapter pattern
 

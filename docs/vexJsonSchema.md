@@ -28,6 +28,7 @@ Each `.json` file defines one REST resource. Filename must match `x-documentConf
 | `uniqueIndex` | `array<array<string>>` | no | Compound unique index definitions, e.g. `[["email"], ["userId","role"]]`. The SQL entity names the constraint `unique_<table>_<columns>`, so two documents may declare the same column set. |
 | `isolation` | `array<object>` | no | Query terms the repository adds to every read and write. `{ field, source, onMissing }` — see [isolation rules](#isolation-rules). |
 | `dataIsolation` | `object` | no | Legacy single-field form: `{ "field": "ownerId" }`. Normalized into `isolation`. |
+| `schema` | `string` | no | PostgreSQL schema the table is created in. Defaults to `public`. SQL target only. See [named schemas](#named-schemas). |
 
 ### `methods` values
 
@@ -59,6 +60,38 @@ Each `.json` file defines one REST resource. Filename must match `x-documentConf
 the request payload, stripped from caller data, and stamped from the request context on create.
 See [`docs/features/dataIsolation.md`](features/dataIsolation.md) and
 [`docs/features/tenantIsolation.md`](features/tenantIsolation.md).
+
+### Named schemas
+
+`schema` places one document's table in a named PostgreSQL schema. The value is a plain
+identifier (`^[A-Za-z_][A-Za-z0-9_]*$`); anything else stops generation.
+
+```jsonc
+"x-documentConfig": {
+    "documentName": "Task",
+    "schema": "kernel",
+    "methods": ["get", "getList"]
+}
+```
+
+The generated entity carries both the schema and the table name:
+
+```ts
+@Entity({ schema: vexDbSchemas.kernel, name: "task" })
+```
+
+Consequences:
+
+- The generated app creates every declared schema at startup (`CREATE SCHEMA IF NOT EXISTS`) before
+  TypeORM synchronize builds tables, so a fresh database needs no manual step. `public` is never
+  created: PostgreSQL already has it.
+- `_types/SchemaName.gen.ts` holds the union of every declared schema and the same values as the
+  runtime list `vexDbSchemas`. It is written only when at least one document declares one.
+- A document without `schema` stays in `public`, and its entity keeps the bare table decorator
+  `@Entity("task")`.
+- Foreign keys are not supported across schemas. Generation warns when a relation points at a
+  document in a different schema.
+- `dbType: "mongo"` ignores the key; generation warns.
 
 ---
 

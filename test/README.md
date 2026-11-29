@@ -69,6 +69,7 @@ Run with `KEEP_TMP=1` to stop the temp dirs being deleted, and `UPDATE_GOLDEN=1`
 | `sql-tenant-header-nouser` | same, with `app.useUserSchema: false` — no `User` / `Session` / `UserAuthProfiles` schema either |
 | `sql-verify-only` | `auth.verifyOnly: true` — verifies tokens minted elsewhere: `Authentication` without the account-state read, no login stack, no account tables |
 | `sql-delete-tables` | `auth.deleteAccount.deleteTables` cleanup: one soft-deleted table and one hard-deleted table |
+| `sql-schema-specified` | `x-documentConfig.schema`: three documents in `kernel` / `fnb` / `accounting`, the generated `SchemaName.gen.ts` and the connector that creates the schemas |
 
 ## End-to-end contract test
 

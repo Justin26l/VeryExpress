@@ -17,6 +17,12 @@ Copied groups (from `src/index.ts`):
 
 Files get a `.ts` → `.gen.ts` rename on copy, except `index.ts`.
 
+One file in `_services/` is not copied: `VexDbConnector.ts` is a function template
+(`src/generators/services/vexDbConnector.template.ts`). Its body depends on whether a document
+declares a PostgreSQL schema, so the copy filter skips it and
+[`src/generators/services/vexDbConnector.generator.ts`](../generators/services/vexDbConnector.generator.ts)
+writes `_services/VexDbConnector.gen.ts` after the schemas are read.
+
 **Hand-editing a `.gen.ts` file in `output/` does not survive.** Copies go through the same `writeFile()` as generated code:
 
 - content identical after normalization (header comments stripped) → skipped, edit survives
@@ -61,6 +67,7 @@ supported syntax.
 | Need | Use |
 |---|---|
 | Whole file that is mostly fixed boilerplate | static template in `src/templates/` |
+| Boilerplate with one project-dependent section | function template, like `VexDbConnector` |
 | File whose body varies per document/schema | generator + `*.template.ts` |
 | Small snippet of fixed boilerplate inside a varied file | inline string in the template function |
 | Executable function inside generated output | `FUNC{{ }}` |
