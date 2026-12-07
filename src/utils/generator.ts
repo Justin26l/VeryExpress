@@ -69,6 +69,40 @@ export function isTokenVerificationEnabled(compilerOptions: types.compilerOption
     return isJwtAuthEnabled(compilerOptions) || isVerifyOnlyAuthEnabled(compilerOptions);
 }
 
+/**
+ * Realm name rules for `auth.realm`. The value becomes a `realm` claim and a generated literal, so it
+ * stays in the safe ASCII set a claim can carry without escaping.
+ */
+const AUTH_REALM_PATTERN = /^[A-Za-z0-9._-]+$/;
+const AUTH_REALM_MAX_LENGTH = 64;
+
+/**
+ * The realm this build declares, or `undefined` when the token boundary is off.
+ *
+ * Throws on an unusable value instead of letting generation continue: a realm that is silently
+ * dropped is a token boundary the operator believes is there.
+ */
+export function authRealm(compilerOptions: types.compilerOptions): string | undefined {
+    const realm = compilerOptions.auth?.realm as unknown;
+    if (realm === undefined) return undefined;
+
+    if (typeof realm !== "string" || realm.length === 0) {
+        throw new Error(`vex.config.auth.realm must be a non-empty string, got ${JSON.stringify(realm)}`);
+    }
+    if (!AUTH_REALM_PATTERN.test(realm)) {
+        throw new Error(
+            `vex.config.auth.realm may only contain "A-Za-z0-9._-", got ${JSON.stringify(realm)}`,
+        );
+    }
+    if (realm.length > AUTH_REALM_MAX_LENGTH) {
+        throw new Error(
+            `vex.config.auth.realm must be at most ${AUTH_REALM_MAX_LENGTH} characters, got ${realm.length}`,
+        );
+    }
+
+    return realm;
+}
+
 export function isAccountDeletionEnabled(compilerOptions: types.compilerOptions): boolean {
     const setting = compilerOptions.auth.deleteAccount;
     const enabled = typeof setting === "object" ? (setting.enabled ?? true) : (setting ?? true);
@@ -193,6 +227,7 @@ export default {
     isFirebaseAuthEnabled,
     isRbacEnabled,
     isAccountDeletionEnabled,
+    authRealm,
     isShowSoftDeleted,
     isTenantEnabled,
     isTenantMembershipEnabled,

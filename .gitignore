@@ -25,3 +25,6 @@ plan/appstructure.drawio
 plan/hostStructure.drawio
 .DS_Store
 .tmp
+
+# agent worktree checkouts
+.dsh-worktrees/

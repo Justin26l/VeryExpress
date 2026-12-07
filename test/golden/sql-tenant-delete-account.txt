@@ -239,7 +239,15 @@ JWT_SECRET0='my-secret-key0'
             "allowOverwrite": true,
             "lastWriteVersion": "<version>"
           },
+          "UserLogModel.gen.ts": {
+            "allowOverwrite": true,
+            "lastWriteVersion": "<version>"
+          },
           "UserModel.gen.ts": {
+            "allowOverwrite": true,
+            "lastWriteVersion": "<version>"
+          },
+          "UserNoteModel.gen.ts": {
             "allowOverwrite": true,
             "lastWriteVersion": "<version>"
           },
@@ -355,6 +363,10 @@ JWT_SECRET0='my-secret-key0'
             "allowOverwrite": true,
             "lastWriteVersion": "<version>"
           },
+          "AuthRealm.gen.ts": {
+            "allowOverwrite": true,
+            "lastWriteVersion": "<version>"
+          },
           "Project.gen.ts": {
             "allowOverwrite": true,
             "lastWriteVersion": "<version>"
@@ -376,6 +388,14 @@ JWT_SECRET0='my-secret-key0'
             "lastWriteVersion": "<version>"
           },
           "UserAuthProfiles.gen.ts": {
+            "allowOverwrite": true,
+            "lastWriteVersion": "<version>"
+          },
+          "UserLog.gen.ts": {
+            "allowOverwrite": true,
+            "lastWriteVersion": "<version>"
+          },
+          "UserNote.gen.ts": {
             "allowOverwrite": true,
             "lastWriteVersion": "<version>"
           },
@@ -945,6 +965,20 @@ console.log('\n[patch-filter-types] Done. Field: ' + stats.fieldPatched + ', Top
         "delete",
         "search"
     ],
+    "UserLog": [
+        "create",
+        "read",
+        "update",
+        "delete",
+        "search"
+    ],
+    "UserNote": [
+        "create",
+        "read",
+        "update",
+        "delete",
+        "search"
+    ],
     "UserRole": [
         "create",
         "read",
@@ -992,6 +1026,20 @@ console.log('\n[patch-filter-types] Done. Field: ' + stats.fieldPatched + ', Top
         "search"
     ],
     "UserAuthProfiles": [
+        "create",
+        "read",
+        "update",
+        "delete",
+        "search"
+    ],
+    "UserLog": [
+        "create",
+        "read",
+        "update",
+        "delete",
+        "search"
+    ],
+    "UserNote": [
         "create",
         "read",
         "update",
@@ -1051,6 +1099,20 @@ console.log('\n[patch-filter-types] Done. Field: ' + stats.fieldPatched + ', Top
         "delete",
         "search"
     ],
+    "UserLog": [
+        "create",
+        "read",
+        "update",
+        "delete",
+        "search"
+    ],
+    "UserNote": [
+        "create",
+        "read",
+        "update",
+        "delete",
+        "search"
+    ],
     "UserRole": [
         "create",
         "read",
@@ -1101,7 +1163,7 @@ const helmetConfig = {
 };
 
 const SwaggerRoute = new SwaggerRouter();
-const starterUI = new StarterUI({ localAuth: true, oauthProviders: [], deleteAccount: true, tenantPage: true });
+const starterUI = new StarterUI({ localAuth: true, oauthProviders: [], deleteAccount: true, quitTenant: true, tenantPage: true });
 
 /** 
  * App
@@ -1175,7 +1237,8 @@ import VexDb from "../_services/VexDb.gen";
 import { SessionEntity, Session } from "../_models/SessionModel.gen";
 import { VexRepository, VexResponse, VexResErr, VexResOk, Filter } from "../_types/vex";
 import { vexUserIdField } from "../_middlewares/VexFieldRegistry.gen";
-import { tokenResponse, refreshTokenResponse, registerResponse, localLoginResponse, deleteAccountResponse } from "../_types/auth.gen";
+import { tokenRealmMatches } from "../_types/AuthRealm.gen";
+import { tokenResponse, refreshTokenResponse, registerResponse, localLoginResponse, deleteAccountResponse, quitTenantResponse } from "../_types/auth.gen";
 
 import utils from "../_utils";
 import { UserEntity, User } from "../_models/UserModel.gen";
@@ -1207,11 +1270,27 @@ export class AuthController extends controllerFactory._ControllerFactory {
 
     @Post("delete-account")
     @SuccessResponse(200, "OK")
-    @Middlewares(Authentication.middleware, TenantScope.middleware)
+    @Middlewares(Authentication.middleware)
     @Security({ BearerAuth: [], AuthIndex: [] })
     async deleteAccount(): Promise<VexResponse<deleteAccountResponse>> {
         const result = await this.accountDeletionService.deleteSelf();
         throw new VexResOk(200, { result });
+    }
+
+    @Post("quit-tenant")
+    @SuccessResponse(200, "OK")
+    @Middlewares(Authentication.middleware, TenantScope.middleware)
+    @Security({ BearerAuth: [], AuthIndex: [] })
+    async quitTenant(): Promise<VexResponse<quitTenantResponse>> {
+        const tenantId = UserContext.tenantId;
+        if (!tenantId) throw new VexResErr(400, null, "tenant not resolved");
+        const userId = UserContext.userId;
+        if (!userId) throw new VexResErr(401);
+
+        const removed = await this.tenantService.removeUserTenant(userId, tenantId);
+        if (!removed) throw new VexResErr(404, null, "User is not a member of this tenant");
+
+        throw new VexResOk(200, { result: { tenantId, removed: 1 } });
     }
 
     @Post("token")
@@ -1253,6 +1332,9 @@ export class AuthController extends controllerFactory._ControllerFactory {
     ): Promise<VexResponse<refreshTokenResponse>> {
         const payload = this.JWTService.verifyToken(body.refreshToken, body.refreshTokenIndex);
         
+        // Refresh runs outside Authentication.middleware, so the realm boundary is checked here.
+        if (!tokenRealmMatches(payload.realm)) throw new VexResErr(401, null, "Token realm does not match this app");
+
         // vexUserId is the schema-declared identity; _id keeps refresh tokens issued before it working
         const userId = payload.vexUserId ?? payload._id;
         if (!userId) throw new VexResErr(401, null, "Invalid refresh token");
@@ -1629,6 +1711,7 @@ import { isActiveIdentity } from "../_services/auth/AccountStateGuard.gen";
 import UserContext, { userIdOfToken } from "./UserContext.gen";
 import log from "../_utils/logger.gen";
 import { VexResErr } from "../_types/vex";
+import { tokenRealmMatches } from "../_types/AuthRealm.gen";
 
 class Authentication {
 
@@ -1660,6 +1743,12 @@ class Authentication {
         }
 
         const tokenData = this.JWTService.verifyToken(token, accessTokenIndex);
+
+        // A valid signature only says some app in the shared key set minted the token. The realm
+        // claim says which build, so a token minted for another realm stops here.
+        if (!tokenRealmMatches(tokenData.realm)) {
+            throw new VexResErr(401, undefined, "Token realm does not match this app");
+        }
 
         // The signature only proves the token was issued; it says nothing about the account still
         // being there. A deleted account is soft-deleted, so this check is what stops its token
@@ -1705,6 +1794,9 @@ export const entityIsolation: Record<string, DataIsolationEntry[]> = {
     ],
     "UserEntity": [
         { field: "_id", source: "user._id", onMissing: "skip" },
+    ],
+    "UserLogEntity": [
+        { field: "tenantId", source: "user.tenantId", onMissing: "deny" },
     ]
 };
 
@@ -2086,7 +2178,8 @@ export const vexUserIdField = "_id";
  * (`x-vexData: "softDelete"`). Empty when no schema declares one.
  */
 export const entitySoftDeleteFields: Record<string, string> = {
-    "UserEntity": "deleted"
+    "UserEntity": "deleted",
+    "UserLogEntity": "deleted"
 };
 
 // app.showSoftDeleted is off (default) — the repository hides soft-deleted rows.
@@ -2115,6 +2208,10 @@ export class ProjectEntity implements Partial<Project> {
     @Index()
     @Column({type: "text", nullable: true})
     ownerId?: string;
+
+    @Index()
+    @Column({type: "text", nullable: true})
+    userId?: string;
 
     @Column({type: "text", nullable: false})
     title!: string;
@@ -2220,6 +2317,37 @@ export class UserAuthProfilesEntity implements Partial<UserAuthProfiles> {
     user?: Relation<User>;
 }
 
+===== out/src/system/_models/UserLogModel.gen.ts =====
+/**
+ * Generated by veryExpress@<version> 
+ * https://github.com/Justin26l/VeryExpress
+ */
+
+import { Entity, Column, PrimaryGeneratedColumn, Index } from "typeorm";
+import { UserLog } from "./../_types/UserLog.gen";
+
+export * from "./../_types/UserLog.gen";
+
+@Entity("userlog")
+export class UserLogEntity implements Partial<UserLog> {
+    @PrimaryGeneratedColumn("uuid")
+    _id!: string;
+
+    @Index()
+    @Column({type: "text", nullable: true})
+    tenantId?: string;
+
+    @Index()
+    @Column({type: "text", nullable: false})
+    userId!: string;
+
+    @Column({type: "text", nullable: true})
+    text?: string;
+
+    @Column({type: "boolean", nullable: false, default: false})
+    deleted!: boolean;
+}
+
 ===== out/src/system/_models/UserModel.gen.ts =====
 /**
  * Generated by veryExpress@<version> 
@@ -2276,6 +2404,30 @@ export class UserEntity implements Partial<User> {
 
     @OneToMany(() => UserRoleEntity, userRoleEntity => userRoleEntity.user)
     userRole?: Relation<UserRole[]>;
+}
+
+===== out/src/system/_models/UserNoteModel.gen.ts =====
+/**
+ * Generated by veryExpress@<version> 
+ * https://github.com/Justin26l/VeryExpress
+ */
+
+import { Entity, Column, PrimaryGeneratedColumn, Index } from "typeorm";
+import { UserNote } from "./../_types/UserNote.gen";
+
+export * from "./../_types/UserNote.gen";
+
+@Entity("usernote")
+export class UserNoteEntity implements Partial<UserNote> {
+    @PrimaryGeneratedColumn("uuid")
+    _id!: string;
+
+    @Index()
+    @Column({type: "text", nullable: false})
+    userId!: string;
+
+    @Column({type: "text", nullable: true})
+    text?: string;
 }
 
 ===== out/src/system/_models/UserRoleModel.gen.ts =====
@@ -2409,6 +2561,20 @@ const adminAccessControl: roleFactory.accessControl<accessActionadmin> = {
         "delete",
         "search"
     ],
+    "UserLog": [
+        "create",
+        "read",
+        "update",
+        "delete",
+        "search"
+    ],
+    "UserNote": [
+        "create",
+        "read",
+        "update",
+        "delete",
+        "search"
+    ],
     "UserRole": [
         "create",
         "read",
@@ -2487,6 +2653,20 @@ const memberAccessControl: roleFactory.accessControl<accessActionmember> = {
         "delete",
         "search"
     ],
+    "UserLog": [
+        "create",
+        "read",
+        "update",
+        "delete",
+        "search"
+    ],
+    "UserNote": [
+        "create",
+        "read",
+        "update",
+        "delete",
+        "search"
+    ],
     "UserRole": [
         "create",
         "read",
@@ -2549,6 +2729,20 @@ const visitorAccessControl: roleFactory.accessControl<accessActionvisitor> = {
         "search"
     ],
     "UserAuthProfiles": [
+        "create",
+        "read",
+        "update",
+        "delete",
+        "search"
+    ],
+    "UserLog": [
+        "create",
+        "read",
+        "update",
+        "delete",
+        "search"
+    ],
+    "UserNote": [
         "create",
         "read",
         "update",
@@ -2737,6 +2931,8 @@ export interface StarterUIConfig {
     oauthProviders: string[];
     /** Serve the self-service deletion page at `/delete_account`. */
     deleteAccount?: boolean;
+    /** Serve the leave-one-tenant page at `/quit_tenant`. Only meaningful with tenant memberships. */
+    quitTenant?: boolean;
     /** Override the Firebase sign-in wiring. */
     firebase?: FirebaseAuthUI;
     /** Link the create-tenant page from the home page. */
@@ -2795,6 +2991,10 @@ export default class StarterUI {
         return this.config.deleteAccount ?? true;
     }
 
+    private get quitTenantEnabled(): boolean {
+        return this.config.quitTenant ?? true;
+    }
+
     private registerRoutes(): void {
         this.router.get("/", this.homePage.bind(this));
         this.router.get("/login", this.loginPage.bind(this));
@@ -2804,6 +3004,9 @@ export default class StarterUI {
         this.router.get("/logincallback", this.loginCallbackPage.bind(this));
         if (this.deleteAccountEnabled) {
             this.router.get("/delete_account", this.deleteAccountPage.bind(this));
+        }
+        if (this.quitTenantEnabled) {
+            this.router.get("/quit_tenant", this.quitTenantPage.bind(this));
         }
         if (this.config.tenantPage) {
             this.router.get("/tenant", this.tenantPage.bind(this));
@@ -2901,6 +3104,10 @@ export default class StarterUI {
             ? `<li><a href="/delete_account">Delete account</a></li>`
             : "";
 
+        const quitTenantLink = this.quitTenantEnabled
+            ? `<li><a href="/quit_tenant">Quit tenant</a></li>`
+            : "";
+
         const tenantLink = this.config.tenantPage
             ? `<li><a href="/tenant">Tenant</a></li>`
             : "";
@@ -2911,6 +3118,7 @@ export default class StarterUI {
                 <ul>
                     ${authLinks}
                     ${deleteAccountLink}
+                    ${quitTenantLink}
                     ${tenantLink}
                     <li><a href="/swagger">Swagger UI</a></li>
                 </ul>
@@ -3246,6 +3454,99 @@ export default class StarterUI {
             <script nonce="${nonce}" src="/js/deleteaccount.js"></script>
         `);
     }
+
+    /**
+     * Leave the current tenant.
+     *
+     * A separate action from deletion: the account, its credentials and its other tenants survive.
+     * The page clears the stored tokens on success, because the token it holds names a tenant the
+     * account no longer belongs to.
+     */
+    private quitTenantPage(_req: Request, res: Response): void {
+        const nonce = this.nonce();
+        res.setHeader("Content-Security-Policy", `script-src 'self' 'nonce-${nonce}'`);
+        res.send(`
+            <link rel="stylesheet" href="/css/style.css">
+            <body>
+                <h1>Quit tenant</h1>
+                <p><strong>This is not account deletion.</strong> Your account, your sign-in and
+                your other tenants stay as they are.</p>
+                <p>You leave the tenant this session is scoped to. Its data is no longer reachable
+                from the app, and the token you hold now is rejected.</p>
+                <button id="quitTenantBtn">Quit this tenant</button>
+                <p id="quitStatus"></p>
+                <pre id="quitResult"></pre>
+                <a href="/">back to home</a>
+            </body>
+            <script nonce="${nonce}">
+                (function () {
+                    var button = document.getElementById("quitTenantBtn");
+                    var status = document.getElementById("quitStatus");
+                    var result = document.getElementById("quitResult");
+
+                    function clearTokens() {
+                        localStorage.removeItem("accessToken");
+                        localStorage.removeItem("accessTokenIndex");
+                        localStorage.removeItem("refreshToken");
+                        localStorage.removeItem("refreshTokenIndex");
+                    }
+
+                    function say(text, payload) {
+                        status.textContent = text;
+                        result.textContent = payload ? JSON.stringify(payload, null, 2) : "";
+                    }
+
+                    button.addEventListener("click", function () {
+                        var accessToken = localStorage.getItem("accessToken");
+                        var accessTokenIndex = localStorage.getItem("accessTokenIndex");
+
+                        if (!accessToken || !accessTokenIndex) {
+                            say("Log in first.");
+                            return;
+                        }
+
+                        button.disabled = true;
+
+                        fetch("/api/auth/quit-tenant", {
+                            method: "POST",
+                            headers: {
+                                "Authorization": "Bearer " + accessToken,
+                                "X-Auth-Index": accessTokenIndex,
+                                "Content-Type": "application/json",
+                            },
+                        }).then(function (response) {
+                            return response.text().then(function (text) {
+                                var body;
+                                try {
+                                    body = text ? JSON.parse(text) : {};
+                                }
+                                catch (e) {
+                                    body = { raw: text };
+                                }
+                                return { ok: response.ok, status: response.status, body: body };
+                            });
+                        }).then(function (outcome) {
+                            if (!outcome.ok) {
+                                button.disabled = false;
+                                if (outcome.status === 404) {
+                                    say("This account is not a member of the tenant of this session.", outcome.body);
+                                    return;
+                                }
+                                say("Quit failed (" + outcome.status + ").", outcome.body);
+                                return;
+                            }
+
+                            clearTokens();
+                            say("You left the tenant. Sign in again to continue.", outcome.body);
+                        }).catch(function (err) {
+                            button.disabled = false;
+                            say("Quit failed: " + String(err));
+                        });
+                    });
+                })();
+            </script>
+        `);
+    }
 }
 
 /**
@@ -3476,6 +3777,9 @@ import { SessionEntity, Session } from "../../_models/SessionModel.gen";
 import { UserAuthProfilesEntity, UserAuthProfiles } from "../../_models/UserAuthProfilesModel.gen";
 import { UserRoleEntity, UserRole } from "../../_models/UserRoleModel.gen";
 import TenantService from "../TenantService.gen";
+import { ProjectEntity, Project } from "../../_models/ProjectModel.gen";
+import { UserNoteEntity, UserNote } from "../../_models/UserNoteModel.gen";
+import { UserLogEntity, UserLog } from "../../_models/UserLogModel.gen";
 
 /** The soft-delete marker this service tombstones with. */
 const softDeleteField = "deleted";
@@ -3510,6 +3814,11 @@ const TOMBSTONE: Partial<User> = {
  * UserAuthProfiles.provider / providerUserId — which is exactly how a deleted user would still be
  * able to log back into their own tombstone. Doing the marker last also means a mid-flight failure
  * leaves a still-live account the caller can simply delete again.
+ *
+ * Deleting the account is account-level, not per tenant: the tombstone ends it everywhere, each
+ * tenant's rows are cleaned, and only then are the mappings removed. A failure between the marker
+ * and the mapping removal leaves a tombstoned account with residual rows, which a repeat call
+ * still cleans — that is what the `tombstonedAt` empty string means.
  */
 export default class AccountDeletionService {
 
@@ -3518,6 +3827,9 @@ export default class AccountDeletionService {
     private get userAuthProfilesRepo(): VexRepository<UserAuthProfiles> { return VexDb.getRepository(UserAuthProfilesEntity); }
     private get userRoleRepo(): VexRepository<UserRole> { return VexDb.getRepository(UserRoleEntity); }
     private tenantService = new TenantService();
+    private get projectRepo(): VexRepository<Project> { return VexDb.getRepository(ProjectEntity); }
+    private get userNoteRepo(): VexRepository<UserNote> { return VexDb.getRepository(UserNoteEntity); }
+    private get userLogRepo(): VexRepository<UserLog> { return VexDb.getRepository(UserLogEntity); }
 
     /**
      * Delete the calling account.
@@ -3529,24 +3841,29 @@ export default class AccountDeletionService {
         const userId = UserContext.userId;
         if (!userId) throw new VexResErr(401);
 
-        const tenantId = UserContext.tenantId;
-        if (!tenantId) throw new VexResErr(400, undefined, "Tenant is required for account deletion");
+        const existing = await this.userRepo.findOneWithDeleted(
+            { [identityField]: userId } as unknown as Filter<User>,
+        );
+        if (!existing) throw new VexResErr(404);
 
-        const isMember = await this.tenantService.hasUserTenant(userId, tenantId);
-        if (!isMember) throw new VexResErr(404, undefined, "User is not a member of this tenant");
+        // a repeat call must not re-stamp the audit fields, and the credentials are already gone
+        const live = (existing as unknown as Record<string, unknown>)[softDeleteField] !== true;
 
-        const deleted = await this.removeCredentials(userId);
-        const related = {};
-        await this.tenantService.removeUserTenant(userId, tenantId);
+        const credentials = live
+            ? await this.removeCredentials(userId)
+            : { authProfiles: 0, userRoles: 0, sessions: 0 };
+        // read before the mappings are removed: they are the only way to enumerate the tenants
+        const tenantIds = await this.tenantIdsOf(userId);
+        const related = await this.removeRelated(userId, tenantIds);
+        const tombstonedAt = live ? await this.tombstone(userId) : "";
+        const userTenants = await this.tenantService.removeAllUserTenants(userId);
 
         return {
             userId,
-            tenantId,
-            tombstonedAt: "",
-            deleted: { ...deleted, userTenants: 1 },
+            tombstonedAt,
+            deleted: { ...credentials, userTenants },
             related,
         };
-
     }
 
     /** Count first, then delete, so the response can report how much was removed. */
@@ -3566,6 +3883,76 @@ export default class AccountDeletionService {
             userRoles: userRoles,
             sessions,
         };
+    }
+
+    /**
+     * Write the marker and the redaction.
+     *
+     * Returns the row's `updatedAt`, i.e. when the marker was written. The empty string the
+     * caller reports instead means "this call wrote no marker".
+     */
+    private async tombstone(userId: string): Promise<string> {
+        const tombstoned = await this.userRepo.softDelete(userId, TOMBSTONE)
+            .catch(() => {
+                throw new VexResErr(500, undefined, "Account tombstone failed");
+            });
+
+        return String((tombstoned as unknown as Record<string, unknown>).updatedAt ?? "");
+    }
+
+    /** Every tenant of the account. */
+    private async tenantIdsOf(userId: string): Promise<string[]> {
+        const rows = await this.tenantService.listUserTenants(userId);
+
+        return rows.map(row => row.tenantId);
+    }
+
+    /**
+     * Remove the caller's rows from the configured deleteTables.
+     *
+     * Documents that declare a tenant isolation rule are cleaned once per tenant: the repository
+     * ANDs the request's tenant into every filter, so a single pass would only reach one of them.
+     * `related` is the sum across tenants.
+     */
+    private async removeRelated(userId: string, tenantIds: string[]): Promise<Record<string, number>> {
+        const removed: Record<string, number> = await this.removeUnscopedRows(userId);
+        for (const tenantId of tenantIds) {
+            const perTenant = await UserContext.run({ tenantId }, () => this.removeTenantRows(userId));
+            for (const [documentName, count] of Object.entries(perTenant)) {
+                removed[documentName] = (removed[documentName] ?? 0) + count;
+            }
+        }
+
+        return removed;
+    }
+
+    /** Tables with no tenant rule — one pass reaches every row of the account. */
+    private async removeUnscopedRows(userId: string): Promise<Record<string, number>> {
+        const removed: Record<string, number> = {};
+
+        {
+            const filter = { "userId": userId } as unknown as Filter<UserNote>;
+            removed["UserNote"] = await this.userNoteRepo.count(filter);
+            await this.userNoteRepo.deleteWhere(filter);
+        }
+        return removed;
+    }
+
+    /** Tables with a tenant rule — called once inside a `UserContext` pinned to one tenant. */
+    private async removeTenantRows(userId: string): Promise<Record<string, number>> {
+        const removed: Record<string, number> = {};
+
+        {
+            const filter = { "userId": userId } as unknown as Filter<Project>;
+            removed["Project"] = await this.projectRepo.count(filter);
+            await this.projectRepo.deleteWhere(filter);
+        }
+        {
+            const rows = await this.userLogRepo.find({ "userId": userId } as unknown as Filter<UserLog>);
+            for (const row of rows) await this.userLogRepo.softDelete(row._id);
+            removed["UserLog"] = rows.length;
+        }
+        return removed;
     }
 }
 
@@ -3741,6 +4128,7 @@ import path from "path";
 import JWTKeyStore from "./JWTKeyStore.gen";
 
 import { VexRepository, VexResErr } from "../../_types/vex";
+import { authRealm } from "../../_types/AuthRealm.gen";
 
 import VexDb from "../VexDb.gen";
 import { UserEntity, UserWithRelations } from "../../_models/UserModel.gen";
@@ -3868,6 +4256,8 @@ export default class JWTService {
         expiresIn?: string
     ): tokenObj {
         data = JSON.parse(JSON.stringify(data));
+        // Every token this build mints — access and refresh — belongs to its realm.
+        if (authRealm !== undefined) data.realm = authRealm;
         const keyInfo = typeof index == "number" ? this.keyStore.getSecretObj(index) : this.keyStore.getRandomKey();
         const token = jwt.sign(
             data,
@@ -4501,6 +4891,15 @@ export default class TenantService {
 
         await this.repo.deleteWhere(filter);
         return true;
+    }
+
+    /** Remove every mapping of `userId`. Returns how many rows were removed. */
+    public async removeAllUserTenants(userId: string): Promise<number> {
+        const filter = { userId } as unknown as Filter<UserTenant>;
+        const removed = await this.repo.count(filter);
+        await this.repo.deleteWhere(filter);
+
+        return removed;
     }
 
     /** Tenants of `userId` (defaults to the calling user). */
@@ -5320,13 +5719,44 @@ export interface deleteAccountCounts {
 /** Result of a self-service account deletion. */
 export interface deleteAccountResponse {
     userId: string;
-    /** When the tombstone was written (the row's updatedAt). Empty on a repeat call or a tenant leave. */
+    /**
+     * When the tombstone was written (the row's `updatedAt`).
+     *
+     * The empty string means this call wrote no marker: the account was already tombstoned and the
+     * call only finished the cleanup a previous one left behind.
+     */
     tombstonedAt: string;
     deleted: deleteAccountCounts;
-    /** Set when the account left one tenant instead of being tombstoned. */
-    tenantId?: string;
-    /** Rows removed from `auth.deleteAccount.deleteTables`, keyed by document name. */
+    /** Rows removed from `auth.deleteAccount.deleteTables`, keyed by document name and summed across tenants. */
     related?: Record<string, number>;
+}
+
+/** Result of `POST /auth/quit-tenant`. The account and the rest of its tenants are untouched. */
+export interface quitTenantResponse {
+    /** The tenant that was left. */
+    tenantId: string;
+    /** Mappings removed. Always 1 — a missing mapping answers 404. */
+    removed: number;
+}
+
+===== out/src/system/_types/AuthRealm.gen.ts =====
+/**
+ * Generated by veryExpress@<version> 
+ * https://github.com/Justin26l/VeryExpress
+ */
+
+/**
+ * Realm this build declares. `undefined` turns the token boundary off: no token carries a `realm`
+ * claim and no request is rejected for one.
+ */
+export const authRealm: string | undefined = undefined;
+
+/**
+ * Whether a token's `realm` claim belongs to this build. A build without a realm accepts every
+ * token whose signature checks out; a missing claim fails a build that declares one.
+ */
+export function tokenRealmMatches(claim: unknown): boolean {
+    return authRealm === undefined || claim === authRealm;
 }
 
 ===== out/src/system/_types/Project.gen.ts =====
@@ -5339,6 +5769,7 @@ export interface Project {
     _id?: string;
     tenantId?: string;
     ownerId?: string;
+    userId?: string;
     title: string;
 }
 
@@ -5532,6 +5963,66 @@ export type UserAuthProfilesWithApiRelations = UserAuthProfiles & UserAuthProfil
 
 /** Request body for create / put / patch — server-managed fields are not accepted from the client */
 export type PayloadUserAuthProfiles = Omit<UserAuthProfiles, "_id">;
+
+===== out/src/system/_types/UserLog.gen.ts =====
+/**
+ * Generated by veryExpress@<version> 
+ * https://github.com/Justin26l/VeryExpress
+ */
+
+export interface UserLog {
+    _id?: string;
+    tenantId?: string;
+    userId: string;
+    text?: string;
+    deleted: boolean;
+}
+
+/** Full DB relations — internal use only, no whitelist restriction */
+export interface UserLogRelations {
+
+}
+
+export type UserLogWithRelations = UserLog & UserLogRelations;
+
+/** API relations — restricted by restApi.joinWhitelist */
+export interface UserLogApiRelations {
+
+}
+
+export type UserLogWithApiRelations = UserLog & UserLogApiRelations;
+
+/** Request body for create / put / patch — server-managed fields are not accepted from the client */
+export type PayloadUserLog = Omit<UserLog, "deleted" | "tenantId" | "_id">;
+
+===== out/src/system/_types/UserNote.gen.ts =====
+/**
+ * Generated by veryExpress@<version> 
+ * https://github.com/Justin26l/VeryExpress
+ */
+
+export interface UserNote {
+    _id?: string;
+    userId: string;
+    text?: string;
+}
+
+/** Full DB relations — internal use only, no whitelist restriction */
+export interface UserNoteRelations {
+
+}
+
+export type UserNoteWithRelations = UserNote & UserNoteRelations;
+
+/** API relations — restricted by restApi.joinWhitelist */
+export interface UserNoteApiRelations {
+
+}
+
+export type UserNoteWithApiRelations = UserNote & UserNoteApiRelations;
+
+/** Request body for create / put / patch — server-managed fields are not accepted from the client */
+export type PayloadUserNote = Omit<UserNote, "_id">;
 
 ===== out/src/system/_types/UserRole.gen.ts =====
 /**

@@ -25,6 +25,9 @@ import { repoRoot } from "../helpers/paths";
  * Login resolves the membership — one row mints the claim, no row leaves the token claimless, and
  * several rows are a 409. The mode generates no tenant endpoint, so a claimless token cannot be
  * repaired over HTTP; the app links the account itself, which this suite seeds directly in SQL.
+ *
+ * Account deletion and quit-tenant are covered here too: deletion tombstones the account and
+ * removes its mapping, quitting removes the mapping and leaves the account alive.
  */
 const describeE2E = process.env.VEX_E2E === "1" ? describe : describe.skip;
 
@@ -46,7 +49,7 @@ const CONFIG = {
     auth: {
         localAuth: true,
         useHttpOnlyCookieToken: true,
-        deleteAccount: false,
+        deleteAccount: true,
         oauthProviders: { google: false, github: false },
     },
     useRBAC: { roles: ["visitor", "member", "admin"], default: "admin" },
@@ -85,6 +88,8 @@ describeE2E("generated app — tenant single mode", () => {
     const emailAmbiguous = `single-many+${run}@test.local`;
     const emailHeaderAttempt = `single-header+${run}@test.local`;
     const emailCreate = `single-create+${run}@test.local`;
+    const emailQuit = `single-quit+${run}@test.local`;
+    const emailDelete = `single-delete+${run}@test.local`;
 
     const auth = (token: string, index: string) => ({
         Authorization: `Bearer ${token}`,
@@ -160,6 +165,8 @@ describeE2E("generated app — tenant single mode", () => {
         await register(emailAmbiguous);
         await register(emailHeaderAttempt, tenantB);
         await register(emailCreate);
+        await register(emailQuit);
+        await register(emailDelete);
 
         for (const [email, tenantId] of [[emailA, tenantA], [emailB, tenantB]] as const) {
             const session = await login(email);
@@ -170,6 +177,12 @@ describeE2E("generated app — tenant single mode", () => {
         const ambiguousUserId = claimsOf(ambiguous.body.result.accessToken).vexUserId;
         await linkMembership(ambiguousUserId, tenantA);
         await linkMembership(ambiguousUserId, tenantB);
+
+        const quitSession = await login(emailQuit);
+        await linkMembership(claimsOf(quitSession.body.result.accessToken).vexUserId, tenantA);
+
+        const deleteSession = await login(emailDelete);
+        await linkMembership(claimsOf(deleteSession.body.result.accessToken).vexUserId, tenantA);
     }, 900_000);
 
     afterAll(async () => {
@@ -338,5 +351,66 @@ describeE2E("generated app — tenant single mode", () => {
         });
         expect(res.status).toBe(200);
         expect((await res.json()).result.total).toBe(1);
+    });
+
+    it("quits the account's only tenant and keeps the account", async () => {
+        const session = await login(emailQuit);
+        expect(claimsOf(session.body.result.accessToken).tenantId).toBe(tenantA);
+
+        const quit = await fetch(`${app.baseUrl}/api/auth/quit-tenant`, {
+            method: "POST",
+            headers: auth(session.body.result.accessToken, session.body.result.accessTokenIndex),
+        });
+        expect(quit.status).toBe(200);
+        expect((await quit.json()).result).toEqual({ tenantId: tenantA, removed: 1 });
+
+        const userId = claimsOf(session.body.result.accessToken).vexUserId;
+        expect(await membershipCount(userId)).toBe(0);
+
+        // the account survives: it logs in without a claim, and that session still refreshes
+        const again = await login(emailQuit);
+        expect(again.status).toBe(200);
+        expect(claimsOf(again.body.result.accessToken).tenantId).toBeUndefined();
+
+        const refreshed = await fetch(`${app.baseUrl}/api/auth/refresh`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                refreshToken: again.body.result.refreshToken,
+                refreshTokenIndex: again.body.result.refreshTokenIndex,
+            }),
+        });
+        expect(refreshed.status).toBe(200);
+    });
+
+    it("deletes the account for every tenant, not just the current one", async () => {
+        const session = await login(emailDelete);
+        const userId = claimsOf(session.body.result.accessToken).vexUserId;
+
+        const res = await fetch(`${app.baseUrl}/api/auth/delete-account`, {
+            method: "POST",
+            headers: auth(session.body.result.accessToken, session.body.result.accessTokenIndex),
+        });
+        expect(res.status).toBe(200);
+
+        const { result } = await res.json();
+        expect(result.tenantId, "no single tenant is reported").toBeUndefined();
+        expect(result.tombstonedAt.length, "the marker was written").toBeGreaterThan(0);
+        expect(result.deleted.userTenants).toBe(1);
+        expect(result.related ?? {}, "no deleteTables are declared").toEqual({});
+
+        expect(await membershipCount(userId), "the mapping is gone").toBe(0);
+
+        const row = await db.query('select "deleted", "email" from "user" where "_id" = $1', [userId]);
+        expect(row.rowCount).toBe(1);
+        expect(row.rows[0].deleted).toBe(true);
+        expect(row.rows[0].email).toBeNull();
+
+        const stale = await fetch(`${app.baseUrl}/api/project/search`, {
+            method: "POST",
+            headers: auth(session.body.result.accessToken, session.body.result.accessTokenIndex),
+            body: JSON.stringify({ filter: {}, pagination: { page: 1, perPage: 20 } }),
+        });
+        expect(stale.status, "the tombstone rejects the old token").toBe(401);
     });
 });

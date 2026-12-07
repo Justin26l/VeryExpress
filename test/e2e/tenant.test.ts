@@ -22,12 +22,17 @@ import { repoRoot } from "../helpers/paths";
  * Login is tenant-agnostic. The client lists the user's tenants, selects one, and receives a
  * token whose `tenantId` claim scopes every later request. Two users in two tenants must not
  * see each other's rows; a guest falls back to the header.
+ *
+ * The scenario also carries the account-deletion and quit-tenant contract: deletion is
+ * account-level and cleans every tenant, quitting removes one mapping and nothing else.
  */
 const describeE2E = process.env.VEX_E2E === "1" ? describe : describe.skip;
 
 const ROOT = path.join(E2E_ROOT, "tenant-option");
 const APP_DIR_OPTION = path.join(ROOT, "app");
 const PORT = 3201;
+/** Project carries the tenant rule, Note has none, Task is tenant-scoped and soft-deleted. */
+const SCHEMA_FIXTURES = path.join(repoRoot, "test", "fixtures", "e2e", "tenant-delete", "schemas");
 
 const CONFIG = {
     jsonSchemaDir: "./schemas",
@@ -42,7 +47,10 @@ const CONFIG = {
     auth: {
         localAuth: true,
         useHttpOnlyCookieToken: true,
-        deleteAccount: true,
+        deleteAccount: {
+            enabled: true,
+            deleteTables: ["Project", "Note", "Task"],
+        },
         oauthProviders: { google: false, github: false },
     },
     useRBAC: { roles: ["visitor", "member", "admin"], default: "admin" },
@@ -64,6 +72,8 @@ describeE2E("generated app — tenant option mode", () => {
     const emailB = `option-b+${run}@test.local`;
     /** Separate account: creating a tenant here must not disturb the deletion case below. */
     const emailCreate = `option-create+${run}@test.local`;
+    const emailLeave = `option-leave+${run}@test.local`;
+    const emailDelete = `option-delete+${run}@test.local`;
 
     let tokenA: string;
     let indexA: string;
@@ -71,7 +81,6 @@ describeE2E("generated app — tenant option mode", () => {
     let indexB: string;
     let preSelectTokenA: string;
     let preSelectIndexA: string;
-    let userIdA: string;
     let projectA: string;
 
     const auth = (token: string, index: string) => ({
@@ -111,7 +120,7 @@ describeE2E("generated app — tenant option mode", () => {
         token: string,
         index: string,
         tenantId: string,
-    ): Promise<{ accessToken: string; accessTokenIndex: string }> {
+    ): Promise<{ accessToken: string; accessTokenIndex: string; refreshToken: string; refreshTokenIndex: string }> {
         const res = await fetch(`${app.baseUrl}/api/tenant/select`, {
             method: "POST",
             headers: auth(token, index),
@@ -124,12 +133,26 @@ describeE2E("generated app — tenant option mode", () => {
     const claimsOf = (token: string) =>
         JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8"));
 
+    /** One row in each cleanup table, linked to `userId` — the deletion cases assert on these. */
+    async function createCleanupRows(token: string, index: string, userId: string): Promise<void> {
+        const bodies = [
+            ["/api/project", { title: "cleanup project", userId }],
+            ["/api/note", { text: "cleanup note", userId }],
+            ["/api/task", { title: "cleanup task", userId }],
+        ] as const;
+
+        for (const [path, body] of bodies) {
+            const res = await fetch(`${app.baseUrl}${path}`, {
+                method: "POST",
+                headers: auth(token, index),
+                body: JSON.stringify(body),
+            });
+            expect(res.status, `create ${path}`).toBe(201);
+        }
+    }
+
     beforeAll(async () => {
-        generateAppAt(
-            CONFIG,
-            ROOT,
-            path.join(repoRoot, "test", "fixtures", "e2e", "schemas"),
-        );
+        generateAppAt(CONFIG, ROOT, SCHEMA_FIXTURES);
         installAppIfNeeded();
         const modulesLink = path.join(APP_DIR_OPTION, "node_modules");
         if (!fs.existsSync(modulesLink)) {
@@ -144,6 +167,8 @@ describeE2E("generated app — tenant option mode", () => {
         await register(emailA, tenantA);
         await register(emailB, tenantB);
         await register(emailCreate);
+        await register(emailLeave, tenantB);
+        await register(emailDelete, tenantA);
     }, 900_000);
 
     afterAll(async () => {
@@ -166,7 +191,6 @@ describeE2E("generated app — tenant option mode", () => {
         preSelectIndexA = a.accessTokenIndex;
         tokenA = selected.accessToken;
         indexA = selected.accessTokenIndex;
-        userIdA = claimsOf(tokenA).vexUserId;
 
         const b = await login(emailB);
         const selectedB = await selectTenant(b.accessToken, b.accessTokenIndex, tenantB);
@@ -300,22 +324,85 @@ describeE2E("generated app — tenant option mode", () => {
         expect(res.status).toBe(400);
     });
 
-    it("leaves the tenant on account deletion instead of tombstoning the user", async () => {
+    it("quits one tenant and keeps the account usable", async () => {
+        const session = await login(emailLeave);
+        const selected = await selectTenant(session.accessToken, session.accessTokenIndex, tenantB);
+
+        const quit = await fetch(`${app.baseUrl}/api/auth/quit-tenant`, {
+            method: "POST",
+            headers: auth(selected.accessToken, selected.accessTokenIndex),
+        });
+        expect(quit.status).toBe(200);
+        expect((await quit.json()).result).toEqual({ tenantId: tenantB, removed: 1 });
+
+        const refreshed = await fetch(`${app.baseUrl}/api/auth/refresh`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                refreshToken: selected.refreshToken,
+                refreshTokenIndex: selected.refreshTokenIndex,
+            }),
+        });
+        expect(refreshed.status, "refresh re-validates the mapping").toBe(401);
+
+        const again = await login(emailLeave);
+        expect(claimsOf(again.accessToken).tenantId, "the account survives").toBeUndefined();
+
+        const listed = await fetch(`${app.baseUrl}/api/tenant`, {
+            headers: auth(again.accessToken, again.accessTokenIndex),
+        });
+        expect((await listed.json()).result.tenants).toEqual([]);
+    });
+
+    it("answers 404 when the tenant was already left", async () => {
+        const session = await login(emailLeave);
+
+        const quit = await fetch(`${app.baseUrl}/api/auth/quit-tenant`, {
+            method: "POST",
+            headers: { ...auth(session.accessToken, session.accessTokenIndex), "x-tenant-id": tenantB },
+        });
+        expect(quit.status).toBe(404);
+    });
+
+    it("tombstones the account and cleans every tenant it belonged to", async () => {
+        const session = await login(emailDelete);
+        const selected = await selectTenant(session.accessToken, session.accessTokenIndex, tenantA);
+
+        const deleteUserId = claimsOf(selected.accessToken).vexUserId;
+        await createCleanupRows(selected.accessToken, selected.accessTokenIndex, deleteUserId);
+
+        const created = await fetch(`${app.baseUrl}/api/tenant/create`, {
+            method: "POST",
+            headers: auth(selected.accessToken, selected.accessTokenIndex),
+        });
+        expect(created.status).toBe(201);
+        const secondTenant = (await created.json()).result;
+        await createCleanupRows(secondTenant.accessToken, secondTenant.accessTokenIndex, deleteUserId);
+
+        // the calling token carries no tenant claim: deletion must not need one
         const res = await fetch(`${app.baseUrl}/api/auth/delete-account`, {
             method: "POST",
-            headers: auth(tokenA, indexA),
+            headers: auth(session.accessToken, session.accessTokenIndex),
         });
         expect(res.status).toBe(200);
 
         const { result } = await res.json();
-        expect(result.tenantId).toBe(tenantA);
-        expect(result.deleted.userTenants).toBe(1);
-        expect(result.tombstonedAt).toBe("");
+        expect(result.tenantId, "no single tenant is reported").toBeUndefined();
+        expect(result.tombstonedAt.length, "the marker was written").toBeGreaterThan(0);
+        expect(result.deleted.userTenants, "both mappings removed").toBe(2);
+        // Note has no tenant rule, so one pass reaches both of its rows
+        expect(result.related).toEqual({ Project: 2, Note: 2, Task: 2 });
 
-        const tenants = await fetch(`${app.baseUrl}/api/tenant`, { headers: auth(tokenA, indexA) });
-        expect((await tenants.json()).result.tenants).toEqual([]);
+        const stale = await fetch(`${app.baseUrl}/api/tenant`, {
+            headers: auth(session.accessToken, session.accessTokenIndex),
+        });
+        expect(stale.status, "the tombstone rejects the old token").toBe(401);
 
-        const user = await fetch(`${app.baseUrl}/api/user/${userIdA}`, { headers: auth(tokenA, indexA) });
-        expect(user.status, "the account still exists").toBe(200);
+        const relogin = await fetch(`${app.baseUrl}/api/auth/local`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email: emailDelete, password }),
+        });
+        expect(relogin.status, "the account cannot sign in again").toBe(400);
     });
 });

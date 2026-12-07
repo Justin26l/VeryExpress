@@ -14,6 +14,7 @@ import { validateAuthDocuments } from "./preprocess/authDocuments";
 import * as types from "./types/types";
 import * as userSchemaGen from "./generators/projectSettings/userSchema.generator";
 import * as projectSettingsGen from "./generators/projectSettings";
+import * as authRealmGen from "./generators/projectSettings/authRealm.generator";
 
 
 import * as roleGen from "./generators/role/role.generator";
@@ -96,6 +97,13 @@ export async function generate(
     if (!fs.existsSync(dir.roleSrcDir)) { fs.mkdirSync(dir.roleSrcDir); }
     Object.values(dir).forEach((path: string) => {
         if (!fs.existsSync(path)) { fs.mkdirSync(path); }
+    });
+
+    // Runs before anything is copied or written: an unusable `auth.realm` stops the run instead of
+    // producing an app whose token boundary differs from what the operator configured.
+    await authRealmGen.compile({
+        compilerOptions: options,
+        typeDir: dir.typeDir,
     });
 
     // No auth method means no identity and no session, so the templates that name them are not

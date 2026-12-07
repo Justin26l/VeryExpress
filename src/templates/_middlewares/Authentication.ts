@@ -6,6 +6,7 @@ import { isActiveIdentity } from "../_services/auth/AccountStateGuard.gen";
 import UserContext, { userIdOfToken } from "./UserContext.gen";
 import log from "../_utils/logger.gen";
 import { VexResErr } from "../_types/vex";
+import { tokenRealmMatches } from "../_types/AuthRealm.gen";
 
 class Authentication {
 
@@ -37,6 +38,12 @@ class Authentication {
         }
 
         const tokenData = this.JWTService.verifyToken(token, accessTokenIndex);
+
+        // A valid signature only says some app in the shared key set minted the token. The realm
+        // claim says which build, so a token minted for another realm stops here.
+        if (!tokenRealmMatches(tokenData.realm)) {
+            throw new VexResErr(401, undefined, "Token realm does not match this app");
+        }
 
         // The signature only proves the token was issued; it says nothing about the account still
         // being there. A deleted account is soft-deleted, so this check is what stops its token

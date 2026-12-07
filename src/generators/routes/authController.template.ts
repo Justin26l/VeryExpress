@@ -17,24 +17,27 @@ export default function authControllerTemplate(compilerOptions: types.compilerOp
     const tenantPreSelect = tenantEnabled && utilsGenerator.tenantIsolationMode(compilerOptions) === "preSelect";
     const tenantSingle = utilsGenerator.isTenantSingleMode(compilerOptions);
     const tenantClaimMode = utilsGenerator.tenantUsesClaim(compilerOptions);
+    // Quitting a tenant needs a membership row and an account, so the endpoint exists only where
+    // `UserTenant` is written. Deletion is account-level and has no such dependency.
+    const quitTenant = utilsGenerator.isTenantMembershipEnabled(compilerOptions);
 
     const tenantServiceImport = tenantEnabled
         ? "\nimport TenantService from \"../_services/TenantService.gen\";"
         : "";
-    // `single` reads no header, so it has no `requestedTenantId` to read either.
-    const tenantContextImport = tenantEnabled && localAuth && !tenantSingle
+    // `single` reads no header, so registration has no `requestedTenantId` to read either; the
+    // quit-tenant route reads `UserContext.tenantId` in every mode.
+    const tenantContextImport = (tenantEnabled && localAuth && !tenantSingle) || quitTenant
         ? "\nimport UserContext from \"../_middlewares/UserContext.gen\";"
         : "";
     const tenantIdImport = tenantClaimMode
         ? "\nimport { isTenantId } from \"../_middlewares/TenantScopeContext.gen\";"
         : "";
-    const tenantScopeImport = tenantClaimMode && deleteAccount
+    const tenantScopeImport = tenantClaimMode && quitTenant
         ? "\nimport TenantScope from \"../_middlewares/TenantScope.gen\";"
         : "";
     const tenantServiceField = tenantEnabled
         ? "\n    private tenantService = new TenantService();\n"
         : "";
-    const deleteAccountTenantMiddleware = tenantClaimMode ? ", TenantScope.middleware" : "";
 
     const membershipCheck = (userIdExpression: string): string => tenantPreSelect ? `
         const tenantId = UserContext.requestedTenantId;
@@ -87,24 +90,47 @@ export default function authControllerTemplate(compilerOptions: types.compilerOp
     // ── account deletion ────────────────────────────────────────────────────────
     // Gated on auth being enabled, which isAccountDeletionEnabled already guarantees, so the
     // imports it needs (Authentication, UserContext, the service) are safe to emit here.
-    const deleteAccountImports = deleteAccount
-        ? "\nimport Authentication from \"../_middlewares/Authentication.gen\";\nimport AccountDeletionService from \"../_services/account/AccountDeletionService.gen\";"
+    const authMiddlewareImport = deleteAccount || quitTenant
+        ? "\nimport Authentication from \"../_middlewares/Authentication.gen\";"
         : "";
-    const deleteAccountMiddlewares = deleteAccount ? ", Middlewares, Security" : "";
+    const deleteAccountImport = deleteAccount
+        ? "\nimport AccountDeletionService from \"../_services/account/AccountDeletionService.gen\";"
+        : "";
+    const securedMiddlewares = deleteAccount || quitTenant ? ", Middlewares, Security" : "";
     const deleteAccountService = deleteAccount
         ? "\n    private accountDeletionService = new AccountDeletionService();\n"
         : "";
 
-    // Self-only by construction: the identity comes from the verified token, never from a path or
-    // body, so there is no id a caller could point at another account.
+    // Deletion is account-level: it works without a tenant context and cleans every tenant, so the
+    // route carries no `TenantScope.middleware`.
     const deleteAccountRoute = deleteAccount ? `
     @Post("delete-account")
     @SuccessResponse(200, "OK")
-    @Middlewares(Authentication.middleware${deleteAccountTenantMiddleware})
+    @Middlewares(Authentication.middleware)
     @Security({ BearerAuth: [], AuthIndex: [] })
     async deleteAccount(): Promise<VexResponse<deleteAccountResponse>> {
         const result = await this.accountDeletionService.deleteSelf();
         throw new VexResOk(200, { result });
+    }
+` : "";
+
+    // Leaving one tenant is its own action: it removes one mapping and touches nothing else. The
+    // tenant comes from the request context — the header in `preSelect`, the claim in the others.
+    const quitTenantRoute = quitTenant ? `
+    @Post("quit-tenant")
+    @SuccessResponse(200, "OK")
+    @Middlewares(Authentication.middleware${tenantClaimMode ? ", TenantScope.middleware" : ""})
+    @Security({ BearerAuth: [], AuthIndex: [] })
+    async quitTenant(): Promise<VexResponse<quitTenantResponse>> {
+        const tenantId = UserContext.tenantId;
+        if (!tenantId) throw new VexResErr(400, null, "tenant not resolved");
+        const userId = UserContext.userId;
+        if (!userId) throw new VexResErr(401);
+
+        const removed = await this.tenantService.removeUserTenant(userId, tenantId);
+        if (!removed) throw new VexResErr(404, null, "User is not a member of this tenant");
+
+        throw new VexResOk(200, { result: { tenantId, removed: 1 } });
     }
 ` : "";
 
@@ -130,7 +156,7 @@ export default function authControllerTemplate(compilerOptions: types.compilerOp
         const { user, isNewUser } = await this.firebaseAuthService.authenticate(body.idToken);
 ${membershipCheck("this.JWTService.userIdOf(user) ?? String(user._id)")}${singleLoginClaim("this.JWTService.userIdOf(user) ?? String(user._id)")}
         const accessToken = await this.JWTService.generateAccessToken(user${loginAccessClaimArg});
-        const refreshToken = this.JWTService.generateRefreshToken({ vexUserId: this.JWTService.userIdOf(user)${loginRefreshClaimArg} });
+        const refreshToken = this.JWTService.generateRefreshToken({ userId: this.JWTService.userIdOf(user)${loginRefreshClaimArg} });
 
         throw new VexResOk(200, { result: {
             accessToken: accessToken.token,
@@ -162,19 +188,20 @@ ${membershipCheck("this.JWTService.userIdOf(user) ?? String(user._id)")}${single
         }` : "";
 
     return `{{headerComment}}
-import { Route, Tags, Post, Body, Query, SuccessResponse${deleteAccountMiddlewares} } from "tsoa";
+import { Route, Tags, Post, Body, Query, SuccessResponse${securedMiddlewares} } from "tsoa";
 import * as controllerFactory from "./_ControllerFactory.gen";
 import JWTService from "../_services/auth/JWTService.gen";
 import VexDb from "../_services/VexDb.gen";
 import { SessionEntity, Session } from "../_models/SessionModel.gen";
 import { VexRepository, VexResponse, VexResErr, VexResOk, Filter } from "../_types/vex";
 import { vexUserIdField } from "../_middlewares/VexFieldRegistry.gen";
-import { tokenResponse, refreshTokenResponse${localAuth ? ', registerResponse, localLoginResponse' : '' }${deleteAccount ? ', deleteAccountResponse' : ''}${firebase ? ', firebaseLoginResponse' : ''} } from "../_types/auth.gen";
+import { tokenRealmMatches } from "../_types/AuthRealm.gen";
+import { tokenResponse, refreshTokenResponse${localAuth ? ', registerResponse, localLoginResponse' : '' }${deleteAccount ? ', deleteAccountResponse' : ''}${quitTenant ? ', quitTenantResponse' : ''}${firebase ? ', firebaseLoginResponse' : ''} } from "../_types/auth.gen";
 
 import utils from "../_utils";
 ${userImports}
 ${localAuthImports}
-${RbacImports}${deleteAccountImports}${firebaseImports}${tenantServiceImport}${tenantContextImport}${tenantIdImport}${tenantScopeImport}
+${RbacImports}${authMiddlewareImport}${deleteAccountImport}${firebaseImports}${tenantServiceImport}${tenantContextImport}${tenantIdImport}${tenantScopeImport}
 
 @Route("auth")
 @Tags("Auth")
@@ -184,7 +211,7 @@ export class AuthController extends controllerFactory._ControllerFactory {
 ${localAuthRepos}${deleteAccountService}${firebaseService}${tenantServiceField}
 ${OAuthNote}
 
-${deleteAccountRoute}${firebaseRoute}
+${deleteAccountRoute}${quitTenantRoute}${firebaseRoute}
     @Post("token")
     @SuccessResponse(200, "OK")
     async exchangeToken(
@@ -204,7 +231,7 @@ ${deleteAccountRoute}${firebaseRoute}
         if (!user) throw new VexResErr(404, null, "Invalid User Id");
 ${membershipCheck("this.JWTService.userIdOf(user) ?? String(user._id)")}${singleLoginClaim("this.JWTService.userIdOf(user) ?? String(user._id)")}
         const accessToken = await this.JWTService.generateAccessToken(user${loginAccessClaimArg});
-        const refreshToken = this.JWTService.generateRefreshToken({ vexUserId: this.JWTService.userIdOf(user)${loginRefreshClaimArg} });
+        const refreshToken = this.JWTService.generateRefreshToken({ userId: this.JWTService.userIdOf(user)${loginRefreshClaimArg} });
         
         throw new VexResOk(200, { result: {
             accessToken: accessToken.token,
@@ -224,8 +251,11 @@ ${membershipCheck("this.JWTService.userIdOf(user) ?? String(user._id)")}${single
     ): Promise<VexResponse<refreshTokenResponse>> {
         const payload = this.JWTService.verifyToken(body.refreshToken, body.refreshTokenIndex);
         
-        // vexUserId is the schema-declared identity; _id keeps refresh tokens issued before it working
-        const userId = payload.vexUserId ?? payload._id;
+        // Refresh runs outside Authentication.middleware, so the realm boundary is checked here.
+        if (!tokenRealmMatches(payload.realm)) throw new VexResErr(401, null, "Token realm does not match this app");
+
+        // userId is the schema-declared identity; _id keeps refresh tokens issued before it working
+        const userId = payload.userId ?? payload._id;
         if (!userId) throw new VexResErr(401, null, "Invalid refresh token");
         const identity = { [vexUserIdField]: userId } as unknown as Filter;
 

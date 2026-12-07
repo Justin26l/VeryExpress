@@ -6,6 +6,7 @@ import path from "path";
 import JWTKeyStore from "./JWTKeyStore.gen";
 
 import { VexRepository, VexResErr } from "../../_types/vex";
+import { authRealm } from "../../_types/AuthRealm.gen";
 
 import VexDb from "../VexDb.gen";
 import { UserEntity, UserWithRelations } from "../../_models/UserModel.gen";
@@ -82,7 +83,7 @@ export default class JWTService {
     public returnToken(userProfile: UserWithRelations) {
         const sanitizedProfile = this.sanitizeUser(userProfile);
         const accessToken = this.generateToken(this.tokenPayload(userProfile), undefined, process.env.ACCESS_TOKEN_EXPIRE_TIME);
-        const refreshToken = this.generateToken({ vexUserId: this.userIdOf(userProfile) }, 0, process.env.REFRESH_TOKEN_EXPIRE_TIME);
+        const refreshToken = this.generateToken({ userId: this.userIdOf(userProfile) }, 0, process.env.REFRESH_TOKEN_EXPIRE_TIME);
 
         return {
             profile: sanitizedProfile,
@@ -110,8 +111,8 @@ export default class JWTService {
     public tokenPayload(user: UserWithRelations) {
         return {
             ...this.sanitizeUser(user),
-            vexUserId: this.userIdOf(user),
-            vexRole: rolesOf(user)
+            userId: this.userIdOf(user),
+            roles: rolesOf(user)
         };
     }
 
@@ -133,6 +134,8 @@ export default class JWTService {
         expiresIn?: string
     ): tokenObj {
         data = JSON.parse(JSON.stringify(data));
+        // Every token this build mints — access and refresh — belongs to its realm.
+        if (authRealm !== undefined) data.realm = authRealm;
         const keyInfo = typeof index == "number" ? this.keyStore.getSecretObj(index) : this.keyStore.getRandomKey();
         const token = jwt.sign(
             data,

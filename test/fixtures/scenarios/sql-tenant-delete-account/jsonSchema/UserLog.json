@@ -1,0 +1,23 @@
+{
+    "type": "object",
+    "x-documentConfig": {
+        "documentName": "UserLog",
+        "isolation": [
+            { "field": "tenantId", "source": "user.tenantId", "onMissing": "deny" }
+        ],
+        "restApi": { "methods": [], "joinWhitelist": [] }
+    },
+    "required": ["userId", "deleted"],
+    "properties": {
+        "_id": { "type": "string", "x-format": "PrimaryUUID", "index": true },
+        "tenantId": { "type": "string", "index": true },
+        "userId": { "type": "string", "index": true },
+        "text": { "type": "string" },
+        "deleted": {
+            "type": "boolean",
+            "default": false,
+            "required": true,
+            "x-vexData": "softDelete"
+        }
+    }
+}

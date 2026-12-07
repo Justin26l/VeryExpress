@@ -51,6 +51,8 @@ export interface StarterUIConfig {
     oauthProviders: string[];
     /** Serve the self-service deletion page at `/delete_account`. */
     deleteAccount?: boolean;
+    /** Serve the leave-one-tenant page at `/quit_tenant`. Only meaningful with tenant memberships. */
+    quitTenant?: boolean;
     /** Override the Firebase sign-in wiring. */
     firebase?: FirebaseAuthUI;
     /** Link the create-tenant page from the home page. */
@@ -109,6 +111,10 @@ export default class StarterUI {
         return this.config.deleteAccount ?? true;
     }
 
+    private get quitTenantEnabled(): boolean {
+        return this.config.quitTenant ?? true;
+    }
+
     private registerRoutes(): void {
         this.router.get("/", this.homePage.bind(this));
         this.router.get("/login", this.loginPage.bind(this));
@@ -118,6 +124,9 @@ export default class StarterUI {
         this.router.get("/logincallback", this.loginCallbackPage.bind(this));
         if (this.deleteAccountEnabled) {
             this.router.get("/delete_account", this.deleteAccountPage.bind(this));
+        }
+        if (this.quitTenantEnabled) {
+            this.router.get("/quit_tenant", this.quitTenantPage.bind(this));
         }
         if (this.config.tenantPage) {
             this.router.get("/tenant", this.tenantPage.bind(this));
@@ -215,6 +224,10 @@ export default class StarterUI {
             ? `<li><a href="/delete_account">Delete account</a></li>`
             : "";
 
+        const quitTenantLink = this.quitTenantEnabled
+            ? `<li><a href="/quit_tenant">Quit tenant</a></li>`
+            : "";
+
         const tenantLink = this.config.tenantPage
             ? `<li><a href="/tenant">Tenant</a></li>`
             : "";
@@ -225,6 +238,7 @@ export default class StarterUI {
                 <ul>
                     ${authLinks}
                     ${deleteAccountLink}
+                    ${quitTenantLink}
                     ${tenantLink}
                     <li><a href="/swagger">Swagger UI</a></li>
                 </ul>
@@ -558,6 +572,99 @@ export default class StarterUI {
                 <a href="/">back to home</a>
             </body>
             <script nonce="${nonce}" src="/js/deleteaccount.js"></script>
+        `);
+    }
+
+    /**
+     * Leave the current tenant.
+     *
+     * A separate action from deletion: the account, its credentials and its other tenants survive.
+     * The page clears the stored tokens on success, because the token it holds names a tenant the
+     * account no longer belongs to.
+     */
+    private quitTenantPage(_req: Request, res: Response): void {
+        const nonce = this.nonce();
+        res.setHeader("Content-Security-Policy", `script-src 'self' 'nonce-${nonce}'`);
+        res.send(`
+            <link rel="stylesheet" href="/css/style.css">
+            <body>
+                <h1>Quit tenant</h1>
+                <p><strong>This is not account deletion.</strong> Your account, your sign-in and
+                your other tenants stay as they are.</p>
+                <p>You leave the tenant this session is scoped to. Its data is no longer reachable
+                from the app, and the token you hold now is rejected.</p>
+                <button id="quitTenantBtn">Quit this tenant</button>
+                <p id="quitStatus"></p>
+                <pre id="quitResult"></pre>
+                <a href="/">back to home</a>
+            </body>
+            <script nonce="${nonce}">
+                (function () {
+                    var button = document.getElementById("quitTenantBtn");
+                    var status = document.getElementById("quitStatus");
+                    var result = document.getElementById("quitResult");
+
+                    function clearTokens() {
+                        localStorage.removeItem("accessToken");
+                        localStorage.removeItem("accessTokenIndex");
+                        localStorage.removeItem("refreshToken");
+                        localStorage.removeItem("refreshTokenIndex");
+                    }
+
+                    function say(text, payload) {
+                        status.textContent = text;
+                        result.textContent = payload ? JSON.stringify(payload, null, 2) : "";
+                    }
+
+                    button.addEventListener("click", function () {
+                        var accessToken = localStorage.getItem("accessToken");
+                        var accessTokenIndex = localStorage.getItem("accessTokenIndex");
+
+                        if (!accessToken || !accessTokenIndex) {
+                            say("Log in first.");
+                            return;
+                        }
+
+                        button.disabled = true;
+
+                        fetch("/api/auth/quit-tenant", {
+                            method: "POST",
+                            headers: {
+                                "Authorization": "Bearer " + accessToken,
+                                "X-Auth-Index": accessTokenIndex,
+                                "Content-Type": "application/json",
+                            },
+                        }).then(function (response) {
+                            return response.text().then(function (text) {
+                                var body;
+                                try {
+                                    body = text ? JSON.parse(text) : {};
+                                }
+                                catch (e) {
+                                    body = { raw: text };
+                                }
+                                return { ok: response.ok, status: response.status, body: body };
+                            });
+                        }).then(function (outcome) {
+                            if (!outcome.ok) {
+                                button.disabled = false;
+                                if (outcome.status === 404) {
+                                    say("This account is not a member of the tenant of this session.", outcome.body);
+                                    return;
+                                }
+                                say("Quit failed (" + outcome.status + ").", outcome.body);
+                                return;
+                            }
+
+                            clearTokens();
+                            say("You left the tenant. Sign in again to continue.", outcome.body);
+                        }).catch(function (err) {
+                            button.disabled = false;
+                            say("Quit failed: " + String(err));
+                        });
+                    });
+                })();
+            </script>
         `);
     }
 }

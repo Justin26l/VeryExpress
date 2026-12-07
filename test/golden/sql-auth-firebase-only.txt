@@ -323,6 +323,10 @@ JWT_SECRET0='my-secret-key0'
             "allowOverwrite": true,
             "lastWriteVersion": "<version>"
           },
+          "AuthRealm.gen.ts": {
+            "allowOverwrite": true,
+            "lastWriteVersion": "<version>"
+          },
           "Session.gen.ts": {
             "allowOverwrite": true,
             "lastWriteVersion": "<version>"
@@ -989,7 +993,7 @@ const helmetConfig = {
 };
 
 const SwaggerRoute = new SwaggerRouter();
-const starterUI = new StarterUI({ localAuth: false, oauthProviders: [], deleteAccount: true });
+const starterUI = new StarterUI({ localAuth: false, oauthProviders: [], deleteAccount: true, quitTenant: false });
 
 /** 
  * App
@@ -1062,6 +1066,7 @@ import VexDb from "../_services/VexDb.gen";
 import { SessionEntity, Session } from "../_models/SessionModel.gen";
 import { VexRepository, VexResponse, VexResErr, VexResOk, Filter } from "../_types/vex";
 import { vexUserIdField } from "../_middlewares/VexFieldRegistry.gen";
+import { tokenRealmMatches } from "../_types/AuthRealm.gen";
 import { tokenResponse, refreshTokenResponse, deleteAccountResponse, firebaseLoginResponse } from "../_types/auth.gen";
 
 import utils from "../_utils";
@@ -1154,6 +1159,9 @@ export class AuthController extends controllerFactory._ControllerFactory {
     ): Promise<VexResponse<refreshTokenResponse>> {
         const payload = this.JWTService.verifyToken(body.refreshToken, body.refreshTokenIndex);
         
+        // Refresh runs outside Authentication.middleware, so the realm boundary is checked here.
+        if (!tokenRealmMatches(payload.realm)) throw new VexResErr(401, null, "Token realm does not match this app");
+
         // vexUserId is the schema-declared identity; _id keeps refresh tokens issued before it working
         const userId = payload.vexUserId ?? payload._id;
         if (!userId) throw new VexResErr(401, null, "Invalid refresh token");
@@ -1241,6 +1249,7 @@ import { isActiveIdentity } from "../_services/auth/AccountStateGuard.gen";
 import UserContext, { userIdOfToken } from "./UserContext.gen";
 import log from "../_utils/logger.gen";
 import { VexResErr } from "../_types/vex";
+import { tokenRealmMatches } from "../_types/AuthRealm.gen";
 
 class Authentication {
 
@@ -1272,6 +1281,12 @@ class Authentication {
         }
 
         const tokenData = this.JWTService.verifyToken(token, accessTokenIndex);
+
+        // A valid signature only says some app in the shared key set minted the token. The realm
+        // claim says which build, so a token minted for another realm stops here.
+        if (!tokenRealmMatches(tokenData.realm)) {
+            throw new VexResErr(401, undefined, "Token realm does not match this app");
+        }
 
         // The signature only proves the token was issued; it says nothing about the account still
         // being there. A deleted account is soft-deleted, so this check is what stops its token
@@ -2149,6 +2164,8 @@ export interface StarterUIConfig {
     oauthProviders: string[];
     /** Serve the self-service deletion page at `/delete_account`. */
     deleteAccount?: boolean;
+    /** Serve the leave-one-tenant page at `/quit_tenant`. Only meaningful with tenant memberships. */
+    quitTenant?: boolean;
     /** Override the Firebase sign-in wiring. */
     firebase?: FirebaseAuthUI;
     /** Link the create-tenant page from the home page. */
@@ -2207,6 +2224,10 @@ export default class StarterUI {
         return this.config.deleteAccount ?? true;
     }
 
+    private get quitTenantEnabled(): boolean {
+        return this.config.quitTenant ?? true;
+    }
+
     private registerRoutes(): void {
         this.router.get("/", this.homePage.bind(this));
         this.router.get("/login", this.loginPage.bind(this));
@@ -2216,6 +2237,9 @@ export default class StarterUI {
         this.router.get("/logincallback", this.loginCallbackPage.bind(this));
         if (this.deleteAccountEnabled) {
             this.router.get("/delete_account", this.deleteAccountPage.bind(this));
+        }
+        if (this.quitTenantEnabled) {
+            this.router.get("/quit_tenant", this.quitTenantPage.bind(this));
         }
         if (this.config.tenantPage) {
             this.router.get("/tenant", this.tenantPage.bind(this));
@@ -2313,6 +2337,10 @@ export default class StarterUI {
             ? `<li><a href="/delete_account">Delete account</a></li>`
             : "";
 
+        const quitTenantLink = this.quitTenantEnabled
+            ? `<li><a href="/quit_tenant">Quit tenant</a></li>`
+            : "";
+
         const tenantLink = this.config.tenantPage
             ? `<li><a href="/tenant">Tenant</a></li>`
             : "";
@@ -2323,6 +2351,7 @@ export default class StarterUI {
                 <ul>
                     ${authLinks}
                     ${deleteAccountLink}
+                    ${quitTenantLink}
                     ${tenantLink}
                     <li><a href="/swagger">Swagger UI</a></li>
                 </ul>
@@ -2658,6 +2687,99 @@ export default class StarterUI {
             <script nonce="${nonce}" src="/js/deleteaccount.js"></script>
         `);
     }
+
+    /**
+     * Leave the current tenant.
+     *
+     * A separate action from deletion: the account, its credentials and its other tenants survive.
+     * The page clears the stored tokens on success, because the token it holds names a tenant the
+     * account no longer belongs to.
+     */
+    private quitTenantPage(_req: Request, res: Response): void {
+        const nonce = this.nonce();
+        res.setHeader("Content-Security-Policy", `script-src 'self' 'nonce-${nonce}'`);
+        res.send(`
+            <link rel="stylesheet" href="/css/style.css">
+            <body>
+                <h1>Quit tenant</h1>
+                <p><strong>This is not account deletion.</strong> Your account, your sign-in and
+                your other tenants stay as they are.</p>
+                <p>You leave the tenant this session is scoped to. Its data is no longer reachable
+                from the app, and the token you hold now is rejected.</p>
+                <button id="quitTenantBtn">Quit this tenant</button>
+                <p id="quitStatus"></p>
+                <pre id="quitResult"></pre>
+                <a href="/">back to home</a>
+            </body>
+            <script nonce="${nonce}">
+                (function () {
+                    var button = document.getElementById("quitTenantBtn");
+                    var status = document.getElementById("quitStatus");
+                    var result = document.getElementById("quitResult");
+
+                    function clearTokens() {
+                        localStorage.removeItem("accessToken");
+                        localStorage.removeItem("accessTokenIndex");
+                        localStorage.removeItem("refreshToken");
+                        localStorage.removeItem("refreshTokenIndex");
+                    }
+
+                    function say(text, payload) {
+                        status.textContent = text;
+                        result.textContent = payload ? JSON.stringify(payload, null, 2) : "";
+                    }
+
+                    button.addEventListener("click", function () {
+                        var accessToken = localStorage.getItem("accessToken");
+                        var accessTokenIndex = localStorage.getItem("accessTokenIndex");
+
+                        if (!accessToken || !accessTokenIndex) {
+                            say("Log in first.");
+                            return;
+                        }
+
+                        button.disabled = true;
+
+                        fetch("/api/auth/quit-tenant", {
+                            method: "POST",
+                            headers: {
+                                "Authorization": "Bearer " + accessToken,
+                                "X-Auth-Index": accessTokenIndex,
+                                "Content-Type": "application/json",
+                            },
+                        }).then(function (response) {
+                            return response.text().then(function (text) {
+                                var body;
+                                try {
+                                    body = text ? JSON.parse(text) : {};
+                                }
+                                catch (e) {
+                                    body = { raw: text };
+                                }
+                                return { ok: response.ok, status: response.status, body: body };
+                            });
+                        }).then(function (outcome) {
+                            if (!outcome.ok) {
+                                button.disabled = false;
+                                if (outcome.status === 404) {
+                                    say("This account is not a member of the tenant of this session.", outcome.body);
+                                    return;
+                                }
+                                say("Quit failed (" + outcome.status + ").", outcome.body);
+                                return;
+                            }
+
+                            clearTokens();
+                            say("You left the tenant. Sign in again to continue.", outcome.body);
+                        }).catch(function (err) {
+                            button.disabled = false;
+                            say("Quit failed: " + String(err));
+                        });
+                    });
+                })();
+            </script>
+        `);
+    }
 }
 
 /**
@@ -2921,6 +3043,11 @@ const TOMBSTONE: Partial<User> = {
  * UserAuthProfiles.provider / providerUserId — which is exactly how a deleted user would still be
  * able to log back into their own tombstone. Doing the marker last also means a mid-flight failure
  * leaves a still-live account the caller can simply delete again.
+ *
+ * Deleting the account is account-level, not per tenant: the tombstone ends it everywhere, each
+ * tenant's rows are cleaned, and only then are the mappings removed. A failure between the marker
+ * and the mapping removal leaves a tombstoned account with residual rows, which a repeat call
+ * still cleans — that is what the `tombstonedAt` empty string means.
  */
 export default class AccountDeletionService {
 
@@ -2944,29 +3071,21 @@ export default class AccountDeletionService {
         );
         if (!existing) throw new VexResErr(404);
 
-        // idempotent: a repeat call must not re-stamp the row's audit fields
-        if ((existing as unknown as Record<string, unknown>)[softDeleteField] === true) {
-            return {
-                userId,
-                tombstonedAt: "",
-                deleted: { authProfiles: 0, userRoles: 0, sessions: 0 },
-                related: {},
-            };
-        }
+        // a repeat call must not re-stamp the audit fields, and the credentials are already gone
+        const live = (existing as unknown as Record<string, unknown>)[softDeleteField] !== true;
 
-        const deleted = await this.removeCredentials(userId);
+        const credentials = live
+            ? await this.removeCredentials(userId)
+            : { authProfiles: 0, userRoles: 0, sessions: 0 };
         const related = {};
-        const tombstoned = await this.userRepo.softDelete(userId, TOMBSTONE)
-            .catch(e => {
-                throw new VexResErr(500, undefined, "Account tombstone failed");
-            })
+        const tombstonedAt = live ? await this.tombstone(userId) : "";
+
         return {
             userId,
-            tombstonedAt: String((tombstoned as unknown as Record<string, unknown>).updatedAt ?? ""),
-            deleted,
+            tombstonedAt,
+            deleted: credentials,
             related,
         };
-
     }
 
     /** Count first, then delete, so the response can report how much was removed. */
@@ -2986,6 +3105,21 @@ export default class AccountDeletionService {
             userRoles: userRoles,
             sessions,
         };
+    }
+
+    /**
+     * Write the marker and the redaction.
+     *
+     * Returns the row's `updatedAt`, i.e. when the marker was written. The empty string the
+     * caller reports instead means "this call wrote no marker".
+     */
+    private async tombstone(userId: string): Promise<string> {
+        const tombstoned = await this.userRepo.softDelete(userId, TOMBSTONE)
+            .catch(() => {
+                throw new VexResErr(500, undefined, "Account tombstone failed");
+            });
+
+        return String((tombstoned as unknown as Record<string, unknown>).updatedAt ?? "");
     }
 }
 
@@ -3455,6 +3589,7 @@ import path from "path";
 import JWTKeyStore from "./JWTKeyStore.gen";
 
 import { VexRepository, VexResErr } from "../../_types/vex";
+import { authRealm } from "../../_types/AuthRealm.gen";
 
 import VexDb from "../VexDb.gen";
 import { UserEntity, UserWithRelations } from "../../_models/UserModel.gen";
@@ -3582,6 +3717,8 @@ export default class JWTService {
         expiresIn?: string
     ): tokenObj {
         data = JSON.parse(JSON.stringify(data));
+        // Every token this build mints — access and refresh — belongs to its realm.
+        if (authRealm !== undefined) data.realm = authRealm;
         const keyInfo = typeof index == "number" ? this.keyStore.getSecretObj(index) : this.keyStore.getRandomKey();
         const token = jwt.sign(
             data,
@@ -4934,13 +5071,44 @@ export interface deleteAccountCounts {
 /** Result of a self-service account deletion. */
 export interface deleteAccountResponse {
     userId: string;
-    /** When the tombstone was written (the row's updatedAt). Empty on a repeat call or a tenant leave. */
+    /**
+     * When the tombstone was written (the row's `updatedAt`).
+     *
+     * The empty string means this call wrote no marker: the account was already tombstoned and the
+     * call only finished the cleanup a previous one left behind.
+     */
     tombstonedAt: string;
     deleted: deleteAccountCounts;
-    /** Set when the account left one tenant instead of being tombstoned. */
-    tenantId?: string;
-    /** Rows removed from `auth.deleteAccount.deleteTables`, keyed by document name. */
+    /** Rows removed from `auth.deleteAccount.deleteTables`, keyed by document name and summed across tenants. */
     related?: Record<string, number>;
+}
+
+/** Result of `POST /auth/quit-tenant`. The account and the rest of its tenants are untouched. */
+export interface quitTenantResponse {
+    /** The tenant that was left. */
+    tenantId: string;
+    /** Mappings removed. Always 1 — a missing mapping answers 404. */
+    removed: number;
+}
+
+===== out/src/system/_types/AuthRealm.gen.ts =====
+/**
+ * Generated by veryExpress@<version> 
+ * https://github.com/Justin26l/VeryExpress
+ */
+
+/**
+ * Realm this build declares. `undefined` turns the token boundary off: no token carries a `realm`
+ * claim and no request is rejected for one.
+ */
+export const authRealm: string | undefined = undefined;
+
+/**
+ * Whether a token's `realm` claim belongs to this build. A build without a realm accepts every
+ * token whose signature checks out; a missing claim fails a build that declares one.
+ */
+export function tokenRealmMatches(claim: unknown): boolean {
+    return authRealm === undefined || claim === authRealm;
 }
 
 ===== out/src/system/_types/Session.gen.ts =====

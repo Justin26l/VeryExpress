@@ -13,12 +13,12 @@ export interface UserContextData {
 /**
  * Pure: identity value carried by a verified access token.
  *
- * `vexUserId` is the schema-declared identity (the field tagged `x-vexData: "userId"`,
+ * `userId` is the schema-declared identity (the field tagged `x-vexData: "userId"`,
  * which the auth module copies into the token); `_id` keeps tokens issued before that claim
  * existed working.
  */
 export function userIdOfToken(tokenData: Record<string, unknown> | undefined): string | undefined {
-    return (tokenData?.vexUserId as string | undefined) ?? (tokenData?._id as string | undefined);
+    return (tokenData?.userId as string | undefined) ?? (tokenData?._id as string | undefined);
 }
 
 const als = new AsyncLocalStorage<UserContextData>();

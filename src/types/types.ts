@@ -91,13 +91,24 @@ export interface compilerOptions {
          * The signing app runs a normal auth method; this one shares `JWT_SECRET0..9` and
          * `JWT_ALGORITHM` with it. Verification is signature-only — there is no account row here to
          * look up, so `AccountStateGuard` stays a no-op. `onCreateUserId` / ownership isolation work
-         * because the identity travels in the token as `vexUserId`.
+         * because the identity travels in the token as `userId`.
          *
          * Cannot be combined with a sign-in method, with `useRBAC` (role assignments live in the
          * local `UserRole` table) or with `tenant.IsolationMode: "option" | "single"` (both mint
          * a tenant-scoped token).
          */
         verifyOnly?: boolean,
+        /**
+         * Token boundary of this build: a `realm` claim that every token it mints carries and every
+         * token it verifies must match. Unset turns the check off.
+         *
+         * Generation-time constant — it is written into `_types/AuthRealm.gen.ts` as a literal, so no
+         * request can change it. Characters `[A-Za-z0-9._-]`, at most 64; generation stops otherwise.
+         * A token minted for one realm is answered `401` by an app that declares another.
+         *
+         * See docs/appGenerated/auth.md.
+         */
+        realm?: string,
     },
 
     _: {

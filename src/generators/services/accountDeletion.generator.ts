@@ -4,6 +4,7 @@ import log from "~/utils/logger";
 import * as types from "~/types/types";
 import { findUserIdIdentity, collectVexFields } from "~/preprocess/auditFields";
 import { findSoftDeleteField } from "~/preprocess/softDelete";
+import { isolationRulesOf } from "~/preprocess/isolation";
 import { collectDeleteTablePlans, DeleteTablePlan } from "~/preprocess/deleteAccount";
 
 /**
@@ -16,9 +17,9 @@ import { collectDeleteTablePlans, DeleteTablePlan } from "~/preprocess/deleteAcc
  * The tombstone payload is derived from the project's own User schema: fields that are absent are
  * never emitted, so a project that renamed or dropped `locale` still gets a service that compiles.
  *
- * Tenant isolation changes one branch: the account leaves the tenant (the UserTenant row is
- * removed) instead of being tombstoned. A tombstone is shared across tenants, so writing one would
- * end the account everywhere; the tenant row itself stays, because other members may remain.
+ * Deletion is account-level in every tenant mode: the row is tombstoned and every mapping is removed.
+ * `deleteTables` rows are cleaned once per tenant the account belonged to, because the repository
+ * ANDs the request tenant into every filter.
  *
  * See docs/features/accountDeletion.md.
  */
@@ -67,18 +68,44 @@ function renderValue(prop: types.jsonSchemaPropsItem, value: string): string {
     return `null as unknown as ${prop.type === "string" ? "string" : "never"}`;
 }
 
-/** Generated repo getter + filter statements for one declared cleanup table. */
-function renderRelatedCleanup(plan: DeleteTablePlan): { imports: string, getters: string, body: string } {
+/**
+ * Split the declared cleanup tables by whether the repository scopes them to a tenant.
+ *
+ * A `user.tenantId` rule is ANDed into every filter the repository builds, so those documents need
+ * one pass per tenant; the rest are reachable from a single pass. The split happens here — from the
+ * schemas — so the generated code has two straight-line passes instead of a runtime guess.
+ */
+function splitByTenantScope(plans: DeleteTablePlan[]): { tenantScoped: DeleteTablePlan[], unscoped: DeleteTablePlan[] } {
+    const tenantScoped: DeleteTablePlan[] = [];
+    const unscoped: DeleteTablePlan[] = [];
+
+    for (const plan of plans) {
+        const scoped = isolationRulesOf(plan.schema["x-documentConfig"])
+            .some(rule => rule.source === "user.tenantId");
+        (scoped ? tenantScoped : unscoped).push(plan);
+    }
+
+    return { tenantScoped, unscoped };
+}
+
+/** Generated repo getter + import statements for one declared cleanup table. */
+function renderRelatedRepo(plan: DeleteTablePlan): { imports: string, getters: string } {
+    const camel = utils.common.camelCase(plan.documentName);
+
+    return {
+        imports: `\nimport { ${plan.documentName}Entity, ${plan.documentName} } from "../../_models/${plan.documentName}Model.gen";`,
+        getters: `\n    private get ${camel}Repo(): VexRepository<${plan.documentName}> { return VexDb.getRepository(${plan.documentName}Entity); }`,
+    };
+}
+
+/** Generated statements that remove one table's rows of `userId` and record the count. */
+function renderRelatedCleanup(plan: DeleteTablePlan): string {
     const documentName = plan.documentName;
-    const camel = utils.common.camelCase(documentName);
-    const repoName = `${camel}Repo`;
+    const repoName = `${utils.common.camelCase(documentName)}Repo`;
     const filterType = `Filter<${documentName}>`;
     const userField = JSON.stringify(plan.userField);
 
-    const imports = `\nimport { ${documentName}Entity, ${documentName} } from "../../_models/${documentName}Model.gen";`;
-    const getters = `\n    private get ${repoName}(): VexRepository<${documentName}> { return VexDb.getRepository(${documentName}Entity); }`;
-
-    const body = plan.softDeleteField
+    return plan.softDeleteField
         ? `
         {
             const rows = await this.${repoName}.find({ ${userField}: userId } as unknown as ${filterType});
@@ -91,8 +118,6 @@ function renderRelatedCleanup(plan: DeleteTablePlan): { imports: string, getters
             removed[${JSON.stringify(documentName)}] = await this.${repoName}.count(filter);
             await this.${repoName}.deleteWhere(filter);
         }`;
-
-    return { imports, getters, body };
 }
 
 export async function compile(options: {
@@ -132,8 +157,9 @@ export async function compile(options: {
 
     const useRBAC = utilsGenerator.isRbacEnabled(options.compilerOptions);
     const tenantEnabled = utilsGenerator.isTenantEnabled(options.compilerOptions);
+
     const plans = collectDeleteTablePlans(options.documents, options.compilerOptions);
-    const cleanup = plans.map(renderRelatedCleanup);
+    const { tenantScoped, unscoped } = splitByTenantScope(plans);
 
     const docName = identity.documentName;
     const redactions = buildRedactions(userDoc.schema, marker.field)
@@ -152,71 +178,77 @@ export async function compile(options: {
     const authProfilesImport = `\nimport { ${docName}AuthProfilesEntity, ${docName}AuthProfiles } from "../../_models/${docName}AuthProfilesModel.gen";`;
     const authProfilesRepo = `\n    private get userAuthProfilesRepo(): VexRepository<${docName}AuthProfiles> { return VexDb.getRepository(${docName}AuthProfilesEntity); }`;
 
-    const tenantImport = tenantEnabled
-        ? `\nimport TenantService from "../TenantService.gen";`
+    const tenantImport = tenantEnabled ? `\nimport TenantService from "../TenantService.gen";` : "";
+    const tenantRepo = tenantEnabled ? `\n    private tenantService = new TenantService();` : "";
+
+    const repos = plans.map(renderRelatedRepo);
+    const relatedImport = repos.map(repo => repo.imports).join("");
+    const relatedRepos = repos.map(repo => repo.getters).join("");
+
+    // The tenant pass needs the mappings, so they are read before anything removes them.
+    const perTenantCleanup = tenantEnabled && tenantScoped.length > 0;
+    const tenantIdsRead = perTenantCleanup
+        ? `
+        // read before the mappings are removed: they are the only way to enumerate the tenants
+        const tenantIds = await this.tenantIdsOf(userId);`
         : "";
-    const tenantRepo = tenantEnabled
-        ? `\n    private tenantService = new TenantService();`
+    const tenantMappingRemoval = tenantEnabled
+        ? `\n        const userTenants = await this.tenantService.removeAllUserTenants(userId);`
         : "";
-    const relatedImport = cleanup.map(c => c.imports).join("");
-    const relatedRepos = cleanup.map(c => c.getters).join("");
-    const relatedBody = cleanup.map(c => c.body).join("");
-    const relatedCall = plans.length > 0 ? `await this.removeRelated(userId)` : `{}`;
 
-    const tenantBranch = tenantEnabled ? `
-        const tenantId = UserContext.tenantId;
-        if (!tenantId) throw new VexResErr(400, undefined, "Tenant is required for account deletion");
+    // With no tenant-scoped table there is nothing to merge, so the pass is called directly.
+    const relatedCall = plans.length === 0
+        ? "{}"
+        : perTenantCleanup
+            ? "await this.removeRelated(userId, tenantIds)"
+            : "await this.removeUnscopedRows(userId)";
+    const deletedExpression = tenantEnabled ? "{ ...credentials, userTenants }" : "credentials";
 
-        const isMember = await this.tenantService.hasUserTenant(userId, tenantId);
-        if (!isMember) throw new VexResErr(404, undefined, "User is not a member of this tenant");
-
-        const deleted = await this.removeCredentials(userId);
-        const related = ${relatedCall};
-        await this.tenantService.removeUserTenant(userId, tenantId);
-
-        return {
-            userId,
-            tenantId,
-            tombstonedAt: "",
-            deleted: { ...deleted, userTenants: 1 },
-            related,
-        };
-` : `
-        const existing = await this.userRepo.findOneWithDeleted(
-            { [identityField]: userId } as unknown as Filter<${docName}>,
-        );
-        if (!existing) throw new VexResErr(404);
-
-        // idempotent: a repeat call must not re-stamp the row's audit fields
-        if ((existing as unknown as Record<string, unknown>)[softDeleteField] === true) {
-            return {
-                userId,
-                tombstonedAt: "",
-                deleted: { authProfiles: 0, userRoles: 0, sessions: 0 },
-                related: {},
-            };
+    const removeRelatedMethod = perTenantCleanup ? `
+    /**
+     * Remove the caller's rows from the configured deleteTables.
+     *
+     * Documents that declare a tenant isolation rule are cleaned once per tenant: the repository
+     * ANDs the request's tenant into every filter, so a single pass would only reach one of them.
+     * \`related\` is the sum across tenants.
+     */
+    private async removeRelated(userId: string, tenantIds: string[]): Promise<Record<string, number>> {
+        const removed: Record<string, number> = ${unscoped.length > 0 ? "await this.removeUnscopedRows(userId)" : "{}"};
+        for (const tenantId of tenantIds) {
+            const perTenant = await UserContext.run({ tenantId }, () => this.removeTenantRows(userId));
+            for (const [documentName, count] of Object.entries(perTenant)) {
+                removed[documentName] = (removed[documentName] ?? 0) + count;
+            }
         }
 
-        const deleted = await this.removeCredentials(userId);
-        const related = ${relatedCall};
-        const tombstoned = await this.userRepo.softDelete(userId, TOMBSTONE)
-            .catch(e => {
-                throw new VexResErr(500, undefined, "Account tombstone failed");
-            })
-        return {
-            userId,
-            tombstonedAt: String((tombstoned as unknown as Record<string, unknown>).updatedAt ?? ""),
-            deleted,
-            related,
-        };
+        return removed;
+    }
+` : "";
+
+    const removeUnscopedMethod = unscoped.length === 0 ? "" : `
+    /** Tables with no tenant rule — one pass reaches every row of the account. */
+    private async removeUnscopedRows(userId: string): Promise<Record<string, number>> {
+        const removed: Record<string, number> = {};
+${unscoped.map(renderRelatedCleanup).join("")}
+        return removed;
+    }
 `;
 
-    const removeRelatedMethod = plans.length > 0 ? `
-    /** Remove the caller's rows from the configured deleteTables. Soft-delete when declared. */
-    private async removeRelated(userId: string): Promise<Record<string, number>> {
+    const removeTenantMethod = tenantScoped.length === 0 ? "" : `
+    /** Tables with a tenant rule — called once inside a \`UserContext\` pinned to one tenant. */
+    private async removeTenantRows(userId: string): Promise<Record<string, number>> {
         const removed: Record<string, number> = {};
-${relatedBody}
+${tenantScoped.map(renderRelatedCleanup).join("")}
         return removed;
+    }
+`;
+
+    const tenantIdsMethod = perTenantCleanup ? `
+    /** Every tenant of the account. */
+    private async tenantIdsOf(userId: string): Promise<string[]> {
+        const rows = await this.tenantService.listUserTenants(userId);
+
+        return rows.map(row => row.tenantId);
     }
 ` : "";
 
@@ -252,6 +284,11 @@ ${redactions}
  * ${docName}AuthProfiles.provider / providerUserId — which is exactly how a deleted user would still be
  * able to log back into their own tombstone. Doing the marker last also means a mid-flight failure
  * leaves a still-live account the caller can simply delete again.
+ *
+ * Deleting the account is account-level, not per tenant: the tombstone ends it everywhere, each
+ * tenant's rows are cleaned, and only then are the mappings removed. A failure between the marker
+ * and the mapping removal leaves a tombstoned account with residual rows, which a repeat call
+ * still cleans — that is what the \`tombstonedAt\` empty string means.
  */
 export default class AccountDeletionService {
 
@@ -267,7 +304,27 @@ export default class AccountDeletionService {
     public async deleteSelf(): Promise<deleteAccountResponse> {
         const userId = UserContext.userId;
         if (!userId) throw new VexResErr(401);
-${tenantBranch}
+
+        const existing = await this.userRepo.findOneWithDeleted(
+            { [identityField]: userId } as unknown as Filter<${docName}>,
+        );
+        if (!existing) throw new VexResErr(404);
+
+        // a repeat call must not re-stamp the audit fields, and the credentials are already gone
+        const live = (existing as unknown as Record<string, unknown>)[softDeleteField] !== true;
+
+        const credentials = live
+            ? await this.removeCredentials(userId)
+            : { authProfiles: 0, userRoles: 0, sessions: 0 };${tenantIdsRead}
+        const related = ${relatedCall};
+        const tombstonedAt = live ? await this.tombstone(userId) : "";${tenantMappingRemoval}
+
+        return {
+            userId,
+            tombstonedAt,
+            deleted: ${deletedExpression},
+            related,
+        };
     }
 
     /** Count first, then delete, so the response can report how much was removed. */
@@ -288,7 +345,22 @@ ${useRBAC ? `
             sessions,
         };
     }
-${removeRelatedMethod}}
+
+    /**
+     * Write the marker and the redaction.
+     *
+     * Returns the row's \`updatedAt\`, i.e. when the marker was written. The empty string the
+     * caller reports instead means "this call wrote no marker".
+     */
+    private async tombstone(userId: string): Promise<string> {
+        const tombstoned = await this.userRepo.softDelete(userId, TOMBSTONE)
+            .catch(() => {
+                throw new VexResErr(500, undefined, "Account tombstone failed");
+            });
+
+        return String((tombstoned as unknown as Record<string, unknown>).updatedAt ?? "");
+    }
+${tenantIdsMethod}${removeRelatedMethod}${removeUnscopedMethod}${removeTenantMethod}}
 `;
 
     const outPath = `${options.serviceDir}/account/AccountDeletionService.gen.ts`;

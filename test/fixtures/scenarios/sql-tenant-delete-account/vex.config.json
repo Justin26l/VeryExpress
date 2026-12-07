@@ -11,7 +11,14 @@
     "auth": {
         "localAuth": true,
         "useHttpOnlyCookieToken": true,
-        "deleteAccount": true,
+        "deleteAccount": {
+            "enabled": true,
+            "deleteTables": [
+                "Project",
+                "UserNote",
+                "UserLog"
+            ]
+        },
         "oauthProviders": {
             "google": false,
             "github": false

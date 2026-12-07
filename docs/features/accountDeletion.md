@@ -50,7 +50,17 @@ At deletion time the service removes the caller's rows from each table:
 | yes | find the rows and `softDelete` each one |
 | no | count, then `deleteWhere` |
 
-The cleanup runs in both modes — with or without tenant isolation — whenever it is configured.
+The cleanup runs whether or not tenant isolation is enabled.
+
+The tables split in two at generation time, from each document's isolation rules:
+
+| The document declares a `user.tenantId` rule | Behaviour |
+|---|---|
+| yes | one pass per tenant the account belonged to, each inside `UserContext.run({ tenantId }, ...)` |
+| no | one pass, without a tenant override |
+
+The repository ANDs the request's tenant into every filter, so one pass reaches one tenant only.
+`related` sums the counts across tenants.
 
 ## Declaring soft delete
 
@@ -135,36 +145,34 @@ unhandled rejection. The async work lives in `handle()` and every outcome is rou
 `AccountDeletionService.deleteSelf()` takes the identity from `UserContext` only; no id is ever
 accepted from a path or body, so one account cannot delete another.
 
+Deletion is account-level in every tenant mode: the row is tombstoned and every mapping removed. The
+endpoint attaches `Authentication.middleware` and nothing else, so it works without a tenant context.
+
 Order is load-bearing:
 
-1. **Credentials first** — auth profiles, roles, sessions. Tombstoning first would leave the OAuth
-   path able to resolve the account through `provider` / `oauthId`, i.e. a deleted user could log
-   back into their own tombstone.
-2. **Related tables** — the `deleteTables` cleanup.
-3. **Identity last** — either the tombstone (no tenant isolation) or the `UserTenant` row (tenant
-   isolation). A mid-flight failure therefore leaves a live account that can simply be retried.
+1. **Read the identity row** — `findOneWithDeleted`; a missing row answers `404`, and a marker that
+   is already set makes this call a cleanup-only call.
+2. **Credentials** — auth profiles, roles, sessions. Tombstoning first would leave the OAuth path
+   able to resolve the account through `provider` / `oauthId`, i.e. a deleted user could log back
+   into their own tombstone.
+3. **Tenant mappings, read** — `TenantService.listUserTenants`. They are read before anything
+   removes them, because they are the only way to enumerate the account's tenants.
+4. **Business rows** — the `deleteTables` cleanup, two passes as described above.
+5. **Tombstone** — `softDelete(userId, TOMBSTONE)` writes the marker and redaction, and its
+   `updatedAt` becomes `tombstonedAt`.
+6. **Mappings, removed last** — `TenantService.removeAllUserTenants` removes them and its count
+   becomes `deleted.userTenants`. Removing them last keeps a mid-flight failure retryable: the
+   mappings are still there to enumerate.
 
-### Without tenant isolation
+A repeat call on a tombstoned account skips steps 2 and 5 — the credentials are already gone and the
+marker must not be re-stamped — and still runs 3, 4 and 6. That is how a call that failed after the
+marker finishes the cleanup. `tombstonedAt` is the empty string for such a call: it wrote no marker.
 
-`softDelete(userId, TOMBSTONE)` writes the tombstone. The call is idempotent: a repeat call returns
-`tombstonedAt: ""` without re-stamping the row.
+### Tenant isolation
 
-### With tenant isolation
-
-The account may belong to several tenants, so deletion removes only the current tenant mapping:
-
-1. `UserContext.tenantId` must be set — `400` otherwise.
-2. The mapping must exist — `404` otherwise.
-3. `removeCredentials` runs.
-4. `deleteTables` runs.
-5. `TenantService.removeUserTenant(userId, tenantId)` removes the mapping.
-
-The `User` row is not tombstoned: the account keeps working for its other tenants. The `Tenant` row
-stays as well — other members may remain. The response carries `tenantId` and
-`deleted.userTenants = 1`; `tombstonedAt` is empty.
-
-The endpoint attaches `TenantScope.middleware` after authentication in `option` mode, so the claim
-must be present. In `preSelect` mode the header already established the tenant at L0.
+The mappings supply the tenants, so the request needs none: step 4 pins `UserContext` per tenant
+itself, and `UserContext.run` merges into the authenticated store. The `Tenant` rows stay — other
+members may remain.
 
 The tombstone redacts the standard personal fields: `email` → NULL, `name` → `"Deleted user"`,
 `locale` / `profileErrors` → NULL, `active` → false. `email` is NULL rather than `""` because `User`
@@ -179,6 +187,9 @@ and audit / identity fields are skipped.
 `GET /delete_account`, served from `StarterUI` rather than as a static file — `express.static("public")`
 would expose `public/delete_account.html` at `/delete_account.html`, not at the route the store
 listing points people at.
+
+Leaving one tenant is a different action on its own page, `GET /quit_tenant` — see
+[`tenantIsolation.md`](tenantIsolation.md).
 
 `StarterUIConfig.deleteAccount` is **optional and defaults to true**, because an app's `server.ts` is
 generated once and is not overwritten on later runs; a required field would stop such a project from
@@ -197,6 +208,7 @@ rejects would only produce confusing 401s.
 - **Per-request cost.** The guard costs one narrow indexed read per authenticated request.
 - **Third-party identity.** vex cannot delete a Firebase account. Do it from the app, and capture the
   provider uid *before* calling the service.
-- **Response shape.** `deleteAccountResponse` carries `userId`, `tombstonedAt`, `deleted`, and — when
-  the tenant branch ran — `tenantId` and `deleted.userTenants`. `related` reports the row count per
-  cleaned table.
+- **Response shape.** `deleteAccountResponse` carries `userId`, `tombstonedAt`, `deleted`
+  (`authProfiles`, `userRoles`, `sessions`, plus `userTenants` when the tenant module is enabled),
+  and `related`, which reports the row count per cleaned table summed across tenants. There is no
+  `tenantId`: deletion is account-level.

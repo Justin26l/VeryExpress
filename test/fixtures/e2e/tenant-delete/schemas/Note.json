@@ -1,0 +1,26 @@
+{
+    "type": "object",
+    "x-documentConfig": {
+        "documentName": "Note",
+        "restApi": {
+            "methods": ["get", "getList", "post", "delete"],
+            "noRelations": true,
+            "joinWhitelist": []
+        }
+    },
+    "required": ["userId"],
+    "properties": {
+        "_id": {
+            "type": "string",
+            "x-format": "PrimaryUUID",
+            "index": true
+        },
+        "userId": {
+            "type": "string",
+            "index": true
+        },
+        "text": {
+            "type": "string"
+        }
+    }
+}

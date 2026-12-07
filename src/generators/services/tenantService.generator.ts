@@ -119,6 +119,15 @@ export default class TenantService {
         return true;
     }
 
+    /** Remove every mapping of \`userId\`. Returns how many rows were removed. */
+    public async removeAllUserTenants(userId: string): Promise<number> {
+        const filter = { userId } as unknown as Filter<UserTenant>;
+        const removed = await this.repo.count(filter);
+        await this.repo.deleteWhere(filter);
+
+        return removed;
+    }
+
     /** Tenants of \`userId\` (defaults to the calling user). */
     public listUserTenants(userId?: string): Promise<UserTenant[]> {
         const id = userId ?? UserContext.userId;

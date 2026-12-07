@@ -64,11 +64,12 @@ Run with `KEEP_TMP=1` to stop the temp dirs being deleted, and `UPDATE_GOLDEN=1`
 | `sql-norbac` | `useRBAC` omitted — RBAC fully off: no `RoleBaseAccessControl`, no `_roles/`, no `UserRole` model/controller |
 | `sql-tenant` | `tenant` option mode: generated `UserTenant` schema, `TenantScope`, `TenantScopeContext`, `TenantService`, `TenantController` |
 | `sql-tenant-single` | `tenant` single mode: login mints the claim, `TenantService.singleUserTenant`, create endpoint and page, no header read in `TenantScope` |
-| `sql-tenant-delete-account` | `tenant` option mode with `auth.deleteAccount`: deletion removes credentials and `deleteTables` rows, and keeps both the account row and the `UserTenant` mapping |
+| `sql-tenant-delete-account` | `tenant` option mode with `auth.deleteAccount`: deletion tombstones the account and removes every mapping, and `deleteTables` runs two passes — per tenant for a tenant-scoped table (`Project`, `UserLog`) and once for `UserNote` |
 | `sql-tenant-header` | `tenant` preSelect mode with `scope: ["/api"]` and auth off — no `TenantController`, no auth controller, no `UserTenant` table |
 | `sql-tenant-header-nouser` | same, with `app.useUserSchema: false` — no `User` / `Session` / `UserAuthProfiles` schema either |
 | `sql-verify-only` | `auth.verifyOnly: true` — verifies tokens minted elsewhere: `Authentication` without the account-state read, no login stack, no account tables |
 | `sql-delete-tables` | `auth.deleteAccount.deleteTables` cleanup: one soft-deleted table and one hard-deleted table |
+| `sql-auth-realm` | `auth.realm`: the generated `AuthRealm.gen.ts`, the `realm` claim on both token kinds, and the `401` branch in `Authentication` and the refresh route |
 | `sql-schema-specified` | `x-documentConfig.schema`: three documents in `kernel` / `fnb` / `accounting`, the generated `SchemaName.gen.ts` and the connector that creates the schemas |
 
 ## End-to-end contract test

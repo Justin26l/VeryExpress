@@ -53,7 +53,7 @@ Emitted only when the feature is enabled; turning it off removes them on the nex
 | `_services/TenantService.gen.ts` | enabled with an auth method | link / unlink / list; `singleUserTenant` in `single` |
 | `_controllers/TenantController.gen.ts` | `option` / `single` (implies auth) | `POST /tenant/create`; `option` adds `GET /tenant` and `POST /tenant/select` |
 | `_types/TenantList.gen.ts` | `option` | chooser response types |
-| `_routes/StarterUI.gen.ts` | auth on | serves `/tenant` (create page) and links it from `/`; also `/login`, `/logout`, `/delete_account` |
+| `_routes/StarterUI.gen.ts` | auth on | serves `/tenant` (create page) and links it from `/`; also `/login`, `/logout`, `/delete_account`, `/quit_tenant` |
 
 `Authentication.middleware` and `JWTService` contain no tenant code. The generated auth controller
 uses `TenantService` in `preSelect` mode and `JWTService.generateAccessToken(user, index, { tenantId })`
@@ -198,6 +198,7 @@ addUserTenant(tenantId)              // userId from UserContext; idempotent
 linkUserTenant(userId, tenantId)     // registration / provisioning
 hasUserTenant(userId, tenantId)
 removeUserTenant(userId, tenantId)
+removeAllUserTenants(userId)         // every mapping of the account; returns the count
 listUserTenants(userId?)
 singleUserTenant(userId)             // single mode: the one tenant, or undefined; 409 on more than one
 ```
@@ -205,11 +206,28 @@ singleUserTenant(userId)             // single mode: the one tenant, or undefine
 The tenant system decides where tenant ids come from (invite, billing, admin console); it only has
 to call `addUserTenant` or `linkUserTenant`.
 
+## Quitting a tenant
+
+`POST /api/auth/quit-tenant` removes one mapping and nothing else: the account, its credentials and
+its other tenants are untouched, and no tombstone is written. The response is
+`{ tenantId, removed: 1 }`.
+
+`tenantId` comes from the request scope — the header in `preSelect`, the claim in `option` and
+`single` — and `userId` from the verified token. A missing mapping answers `404`. The route attaches
+`Authentication.middleware`, plus `TenantScope.middleware` in the claim modes.
+
+A token minted for the tenant that was left is dead: `refresh` re-validates the mapping and answers
+`401`. The account signs in again, without a claim.
+
+`GET /quit_tenant` is the page for it, linked from the home page. It says the action is not account
+deletion, and clears the stored tokens on success. `StarterUIConfig.quitTenant` is optional and
+defaults to true, for the same reason as `deleteAccount`: an app's `server.ts` is generated once.
+
 ## Account deletion
 
-`AccountDeletionService` keeps owning deletion. With tenant isolation enabled it removes the
-`UserTenant` mapping instead of tombstoning the shared account; the `Tenant` row stays, because other
-members may remain. `auth.deleteAccount.deleteTables` runs in both modes. See
+`AccountDeletionService` keeps owning deletion, and deletion is account-level: the `User` row is
+tombstoned and every `UserTenant` mapping is removed. The cleanup pins `UserContext` per tenant, so
+the request needs no tenant context. The `Tenant` row stays, because other members may remain. See
 [`accountDeletion.md`](accountDeletion.md).
 
 ## Joins
@@ -242,9 +260,12 @@ legitimate. The Mongoose adapter does not implement joins, so this applies to th
 - `test/unit/tenantScopeContext.test.ts` — decision and UUID validation for every mode.
 - `test/unit/isolation.test.ts` — rule and `UserTenant` validation.
 - `test/unit/tenantSingle.test.ts` — `single` config rules, claim resolution in every login path.
-- `test/e2e/tenant.test.ts` — `option`: login → list → select → scoped CRUD → account deletion.
+- `test/e2e/tenant.test.ts` — `option`: login → list → select → scoped CRUD → quit-tenant →
+  account deletion (tombstone, cross-tenant cleanup, no tenant context).
 - `test/e2e/tenantSingle.test.ts` — `single`: login claim with one mapping, no claim with none,
-  `409` with several, no tenant endpoint.
+  `409` with several, no tenant endpoint, quit-tenant, account deletion.
+- `test/fixtures/e2e/tenant-delete/schemas` — the deletion scenario: a tenant-scoped table, a
+  tenant-scoped soft-deleted table, and a table with no tenant rule.
 - `test/e2e/tenantHeader.test.ts` — `preSelect` with no auth module.
 - `test/fixtures/scenarios/sql-tenant` / `sql-tenant-header` / `sql-tenant-single` — golden output.
 - `test/e2e/compile.test.ts` — `tenant-option-rbac-off`, `tenant-preSelect-auth-off`,

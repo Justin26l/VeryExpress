@@ -130,7 +130,7 @@ export class TenantController extends controllerFactory._ControllerFactory {
 
         const accessToken = await this.JWTService.generateAccessToken(user, undefined, { tenantId });
         const refreshToken = this.JWTService.generateRefreshToken({
-            vexUserId: this.JWTService.userIdOf(user),
+            userId: this.JWTService.userIdOf(user),
             tenantId,
         });
 

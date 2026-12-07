@@ -247,3 +247,38 @@ describe("StarterUI — no vendored SDK route any more", () => {
         expect(paths.some((path: string) => typeof path === "string" && path.startsWith("/js/"))).toBe(false);
     });
 });
+
+describe("StarterUI — quit-tenant page", () => {
+    it("serves the page and links it from the home page by default", () => {
+        const page = renderPage(baseConfig, "/quit_tenant");
+        expect(page.status).toBe(200);
+        expect(page.html).toContain("Quit tenant");
+        expect(page.html).toContain("This is not account deletion");
+        expect(page.html).toContain('fetch("/api/auth/quit-tenant"');
+        // the token names the tenant that is being left, so the page drops it
+        expect(page.html).toContain('localStorage.removeItem("accessToken")');
+
+        const home = renderPage(baseConfig, "/");
+        expect(home.html).toContain('<a href="/quit_tenant">Quit tenant</a>');
+    });
+
+    it("keeps its nonce on the inline script and allows it through the CSP", () => {
+        const page = renderPage(baseConfig, "/quit_tenant");
+
+        const nonce = /<script nonce="([^"]+)">/.exec(page.html)?.[1];
+        expect(nonce).toEqual(expect.any(String));
+        expect(page.headers["Content-Security-Policy"]).toContain(`'nonce-${nonce}'`);
+    });
+
+    it("is off when the app has no tenant memberships", () => {
+        const ui = new StarterUI({ ...baseConfig, quitTenant: false });
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const stack = (ui.getRouter() as any).stack as any[];
+        const paths = stack.map((entry) => entry.route?.path);
+
+        expect(paths).not.toContain("/quit_tenant");
+
+        const home = renderPage({ ...baseConfig, quitTenant: false }, "/");
+        expect(home.html).not.toContain('href="/quit_tenant"');
+    });
+});

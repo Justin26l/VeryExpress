@@ -4,7 +4,6 @@ Stateless JWT tokens, plus three independent sign-in paths: local (email + passw
 (passport), and Firebase.
 
 ## Tokens
-
 Rolling keys are defined in `.env` as `JWT_KEY{increment}`:
 
 ```bash
@@ -15,6 +14,30 @@ JWT_KEY3=ccccc
 
 A client sends the access token as `Authorization: Bearer <accessToken>` with
 `X-Auth-Index: <accessTokenIndex>`, and refreshes at `POST /api/auth/refresh`.
+
+## Realm
+
+`auth.realm` binds one build to one realm:
+
+```jsonc
+"auth": { "realm": "admin" }
+```
+
+Every access token and refresh token the build mints carries the claim `realm`. A verified token
+whose claim is missing or names another realm is answered `401` — by `Authentication.middleware`,
+and by `POST /api/auth/refresh`, which verifies the refresh token outside the middleware.
+
+The value is a generation-time constant: vex writes it into `_types/AuthRealm.gen.ts` as a literal,
+which `JWTService.gen.ts`, `Authentication.gen.ts` and `AuthController.gen.ts` import. No request and
+no environment variable changes it. It is a non-empty string of `A-Za-z0-9._-`, at most 64
+characters; generation stops with a config error otherwise.
+
+Two builds that share `JWT_SECRET0..9` and declare different realms reject each other's tokens. Both
+builds need the same realm to interoperate — a sign-in app and a verify-only app paired over the
+shared keys declare the same value.
+
+Without `auth.realm` no claim is written and no token is rejected for its realm. The claim stops at
+the middleware: `UserContext`, isolation, RBAC and the tenant logic never read it.
 
 ## Sign-in paths
 

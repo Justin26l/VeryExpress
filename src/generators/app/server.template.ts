@@ -17,8 +17,9 @@ const ConfigStarterUiRouter = (
     providers: string[],
     deleteAccount: boolean,
     tenantPage: boolean,
+    quitTenant: boolean,
 ) =>
-    `const starterUI = new StarterUI({ localAuth: ${localAuth}, oauthProviders: ${JSON.stringify(providers)}, deleteAccount: ${deleteAccount}${tenantPage ? ", tenantPage: true" : ""} });`;
+    `const starterUI = new StarterUI({ localAuth: ${localAuth}, oauthProviders: ${JSON.stringify(providers)}, deleteAccount: ${deleteAccount}, quitTenant: ${quitTenant}${tenantPage ? ", tenantPage: true" : ""} });`;
 
 
 // use
@@ -141,6 +142,7 @@ main();
             OAuthProviders,
             utils.generator.isAccountDeletionEnabled(options.compilerOptions),
             tenantPageEnabled,
+            utils.generator.isTenantMembershipEnabled(options.compilerOptions),
         ));
         AppRoute.push(UseStarterUI);
     }

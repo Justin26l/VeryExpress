@@ -1,0 +1,44 @@
+{
+    "type": "object",
+    "x-documentConfig": {
+        "documentName": "Task",
+        "isolation": [
+            {
+                "field": "tenantId",
+                "source": "user.tenantId",
+                "onMissing": "deny"
+            }
+        ],
+        "restApi": {
+            "methods": ["get", "getList", "post", "delete"],
+            "noRelations": true,
+            "joinWhitelist": []
+        }
+    },
+    "required": ["userId", "deleted"],
+    "properties": {
+        "_id": {
+            "type": "string",
+            "x-format": "PrimaryUUID",
+            "index": true
+        },
+        "tenantId": {
+            "type": "string",
+            "index": true
+        },
+        "userId": {
+            "type": "string",
+            "index": true
+        },
+        "title": {
+            "type": "string"
+        },
+        "deleted": {
+            "type": "boolean",
+            "default": false,
+            "required": true,
+            "x-vexData": "softDelete",
+            "description": "Framework-managed; never client-writable."
+        }
+    }
+}

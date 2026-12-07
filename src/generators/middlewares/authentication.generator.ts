@@ -26,6 +26,7 @@ import JWTService from "../_services/auth/JWTService.gen";
 import UserContext from "./UserContext.gen";
 import log from "../_utils/logger.gen";
 import { VexResErr } from "../_types/vex";
+import { tokenRealmMatches } from "../_types/AuthRealm.gen";
 
 /**
  * Request authentication for a verify-only app.
@@ -63,6 +64,12 @@ class Authentication {
         }
 
         const tokenData = this.JWTService.verifyToken(token, accessTokenIndex);
+
+        // A valid signature only says some app in the shared key set minted the token. The realm
+        // claim says which build, so a token minted for another realm stops here.
+        if (!tokenRealmMatches(tokenData.realm)) {
+            throw new VexResErr(401, undefined, "Token realm does not match this app");
+        }
 
         req.user = tokenData;
         UserContext.run({ tokenData }, () => next());
