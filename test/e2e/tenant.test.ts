@@ -368,7 +368,7 @@ describeE2E("generated app — tenant option mode", () => {
         const session = await login(emailDelete);
         const selected = await selectTenant(session.accessToken, session.accessTokenIndex, tenantA);
 
-        const deleteUserId = claimsOf(selected.accessToken).vexUserId;
+        const deleteUserId = claimsOf(selected.accessToken).userId;
         await createCleanupRows(selected.accessToken, selected.accessTokenIndex, deleteUserId);
 
         const created = await fetch(`${app.baseUrl}/api/tenant/create`, {

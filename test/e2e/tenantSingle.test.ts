@@ -170,19 +170,19 @@ describeE2E("generated app — tenant single mode", () => {
 
         for (const [email, tenantId] of [[emailA, tenantA], [emailB, tenantB]] as const) {
             const session = await login(email);
-            await linkMembership(claimsOf(session.body.result.accessToken).vexUserId, tenantId);
+            await linkMembership(claimsOf(session.body.result.accessToken).userId, tenantId);
         }
 
         const ambiguous = await login(emailAmbiguous);
-        const ambiguousUserId = claimsOf(ambiguous.body.result.accessToken).vexUserId;
+        const ambiguousUserId = claimsOf(ambiguous.body.result.accessToken).userId;
         await linkMembership(ambiguousUserId, tenantA);
         await linkMembership(ambiguousUserId, tenantB);
 
         const quitSession = await login(emailQuit);
-        await linkMembership(claimsOf(quitSession.body.result.accessToken).vexUserId, tenantA);
+        await linkMembership(claimsOf(quitSession.body.result.accessToken).userId, tenantA);
 
         const deleteSession = await login(emailDelete);
-        await linkMembership(claimsOf(deleteSession.body.result.accessToken).vexUserId, tenantA);
+        await linkMembership(claimsOf(deleteSession.body.result.accessToken).userId, tenantA);
     }, 900_000);
 
     afterAll(async () => {
@@ -196,7 +196,7 @@ describeE2E("generated app — tenant single mode", () => {
         expect(session.status).toBe(200);
         expect(claimsOf(session.body.result.accessToken).tenantId).toBeUndefined();
 
-        expect(await membershipCount(claimsOf(session.body.result.accessToken).vexUserId)).toBe(0);
+        expect(await membershipCount(claimsOf(session.body.result.accessToken).userId)).toBe(0);
     });
 
     it("mints the claim at login when the account has one mapping", async () => {
@@ -364,7 +364,7 @@ describeE2E("generated app — tenant single mode", () => {
         expect(quit.status).toBe(200);
         expect((await quit.json()).result).toEqual({ tenantId: tenantA, removed: 1 });
 
-        const userId = claimsOf(session.body.result.accessToken).vexUserId;
+        const userId = claimsOf(session.body.result.accessToken).userId;
         expect(await membershipCount(userId)).toBe(0);
 
         // the account survives: it logs in without a claim, and that session still refreshes
@@ -385,7 +385,7 @@ describeE2E("generated app — tenant single mode", () => {
 
     it("deletes the account for every tenant, not just the current one", async () => {
         const session = await login(emailDelete);
-        const userId = claimsOf(session.body.result.accessToken).vexUserId;
+        const userId = claimsOf(session.body.result.accessToken).userId;
 
         const res = await fetch(`${app.baseUrl}/api/auth/delete-account`, {
             method: "POST",

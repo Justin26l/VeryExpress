@@ -1241,7 +1241,7 @@ export interface UserContextData {
  * existed working.
  */
 export function userIdOfToken(tokenData: Record<string, unknown> | undefined): string | undefined {
-    return (tokenData?.vexUserId as string | undefined) ?? (tokenData?._id as string | undefined);
+    return (tokenData?.userId as string | undefined) ?? (tokenData?._id as string | undefined);
 }
 
 const als = new AsyncLocalStorage<UserContextData>();

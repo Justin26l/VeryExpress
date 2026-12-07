@@ -176,12 +176,12 @@ describeE2E("generated app — end-to-end contract", () => {
         const { result } = await (await fetch(`${app.baseUrl}/api/auth/token?code=${code}`, { method: "POST" })).json();
 
         const claims = JSON.parse(Buffer.from(result.accessToken.split(".")[1], "base64url").toString("utf8"));
-        expect(claims.vexUserId).toBe(userId);
+        expect(claims.userId).toBe(userId);
         expect(claims.vexRole).toEqual(["admin"]);
 
         // long-lived refresh tokens carry the identity pointer only — roles would go stale
         const refreshClaims = JSON.parse(Buffer.from(result.refreshToken.split(".")[1], "base64url").toString("utf8"));
-        expect(refreshClaims.vexUserId).toBe(userId);
+        expect(refreshClaims.userId).toBe(userId);
         expect(refreshClaims.vexRole).toBeUndefined();
 
         // the existing profile fields stay in the payload, so clients depending on them keep working

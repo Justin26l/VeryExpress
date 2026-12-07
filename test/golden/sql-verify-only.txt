@@ -1259,7 +1259,7 @@ export interface UserContextData {
  * existed working.
  */
 export function userIdOfToken(tokenData: Record<string, unknown> | undefined): string | undefined {
-    return (tokenData?.vexUserId as string | undefined) ?? (tokenData?._id as string | undefined);
+    return (tokenData?.userId as string | undefined) ?? (tokenData?._id as string | undefined);
 }
 
 const als = new AsyncLocalStorage<UserContextData>();
@@ -1334,7 +1334,7 @@ export const entityVexFields: Record<string, VexFieldEntry[]> = {
  * Field tagged `x-vexData: "userId"` — where the identity value (createdBy / updatedBy) comes from.
  * Falls back to "_id" when no schema tags one.
  */
-export const vexUserIdField = "_id";
+export const userIdField = "_id";
 
 /**
  * Entity class name → the boolean field carrying its soft-delete marker

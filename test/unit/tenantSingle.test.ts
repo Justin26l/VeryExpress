@@ -95,7 +95,7 @@ describe("AuthController template — single mode", () => {
         // exchangeToken, firebaseLogin, refresh fallback
         expect(lookups.length).toBe(3);
         expect(source).toContain("generateAccessToken(user, undefined, membershipTenantId ? { tenantId: membershipTenantId } : undefined)");
-        expect(source).toContain("generateRefreshToken({ vexUserId: this.JWTService.userIdOf(user), ...(membershipTenantId ? { tenantId: membershipTenantId } : {}) })");
+        expect(source).toContain("generateRefreshToken({ userId: this.JWTService.userIdOf(user), ...(membershipTenantId ? { tenantId: membershipTenantId } : {}) })");
     });
 
     it("keeps a claim the refresh token already carries", () => {

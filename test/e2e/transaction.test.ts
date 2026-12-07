@@ -56,7 +56,7 @@ import { VexResErr, Filter } from "./system/_types/vex";
 
 const tenantId = process.env.TX_TENANT as string;
 const userId = process.env.TX_USER as string;
-const context = { tokenData: { vexUserId: userId }, tenantId };
+const context = { tokenData: { userId: userId }, tenantId };
 
 async function waitForDb(): Promise<void> {
     VexDb.connect();

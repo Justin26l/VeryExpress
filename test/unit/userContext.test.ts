@@ -12,8 +12,8 @@ import UserContext, { userIdOfToken } from "../../src/templates/_middlewares/Use
  * concurrent requests.
  */
 describe("userIdOfToken", () => {
-    it("prefers the schema-declared vexUserId claim", () => {
-        expect(userIdOfToken({ vexUserId: "u-1", _id: "row-9" })).toBe("u-1");
+    it("prefers the schema-declared userId claim", () => {
+        expect(userIdOfToken({ userId: "u-1", _id: "row-9" })).toBe("u-1");
     });
 
     it("falls back to _id for tokens issued before the claim existed", () => {
@@ -35,7 +35,7 @@ describe("UserContext", () => {
 
     it("exposes the identity inside run() and restores the outer scope after it", () => {
         const inside = UserContext.run(
-            { tokenData: { vexUserId: "u-1" } },
+            { tokenData: { userId: "u-1" } },
             () => UserContext.userId,
         );
 
@@ -45,15 +45,15 @@ describe("UserContext", () => {
 
     it("keeps the whole token payload readable, not just the identity", () => {
         const token = UserContext.run(
-            { tokenData: { vexUserId: "u-1", vexRole: "admin" } },
+            { tokenData: { userId: "u-1", vexRole: "admin" } },
             () => UserContext.getStore()?.tokenData,
         );
 
-        expect(token).toMatchObject({ vexUserId: "u-1", vexRole: "admin" });
+        expect(token).toMatchObject({ userId: "u-1", vexRole: "admin" });
     });
 
     it("survives await points inside the context", async () => {
-        const observed = await UserContext.run({ tokenData: { vexUserId: "u-1" } }, async () => {
+        const observed = await UserContext.run({ tokenData: { userId: "u-1" } }, async () => {
             await Promise.resolve();
             await new Promise((resolve) => setTimeout(resolve, 1));
             return UserContext.userId;
@@ -70,7 +70,7 @@ describe("UserContext", () => {
     it("layers a nested run() on top of the enclosing scope", () => {
         const observed = UserContext.run({ requestedTenantId: "tenant-a" }, () => {
             const inside = UserContext.run(
-                { tokenData: { vexUserId: "u-1" }, tenantId: "tenant-a" },
+                { tokenData: { userId: "u-1" }, tenantId: "tenant-a" },
                 () => ({
                     requestedTenantId: UserContext.requestedTenantId,
                     userId: UserContext.userId,
@@ -113,7 +113,7 @@ describe("UserContext", () => {
         const ids = ["user-a", "user-b", "user-c"];
 
         const observed = await Promise.all(ids.map((id, index) => UserContext.run(
-            { tokenData: { vexUserId: id }, tenantId: `tenant-${index}` },
+            { tokenData: { userId: id }, tenantId: `tenant-${index}` },
             async () => {
                 await new Promise((resolve) => setTimeout(resolve, 4 - index));
                 await Promise.resolve();

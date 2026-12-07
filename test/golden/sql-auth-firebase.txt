@@ -1111,7 +1111,7 @@ export class AuthController extends controllerFactory._ControllerFactory {
         const { user, isNewUser } = await this.firebaseAuthService.authenticate(body.idToken);
 
         const accessToken = await this.JWTService.generateAccessToken(user);
-        const refreshToken = this.JWTService.generateRefreshToken({ vexUserId: this.JWTService.userIdOf(user) });
+        const refreshToken = this.JWTService.generateRefreshToken({ userId: this.JWTService.userIdOf(user) });
 
         throw new VexResOk(200, { result: {
             accessToken: accessToken.token,
@@ -1141,7 +1141,7 @@ export class AuthController extends controllerFactory._ControllerFactory {
         if (!user) throw new VexResErr(404, null, "Invalid User Id");
 
         const accessToken = await this.JWTService.generateAccessToken(user);
-        const refreshToken = this.JWTService.generateRefreshToken({ vexUserId: this.JWTService.userIdOf(user) });
+        const refreshToken = this.JWTService.generateRefreshToken({ userId: this.JWTService.userIdOf(user) });
         
         throw new VexResOk(200, { result: {
             accessToken: accessToken.token,
@@ -1165,7 +1165,7 @@ export class AuthController extends controllerFactory._ControllerFactory {
         if (!tokenRealmMatches(payload.realm)) throw new VexResErr(401, null, "Token realm does not match this app");
 
         // vexUserId is the schema-declared identity; _id keeps refresh tokens issued before it working
-        const userId = payload.vexUserId ?? payload._id;
+        const userId = payload.userId ?? payload._id;
         if (!userId) throw new VexResErr(401, null, "Invalid refresh token");
         const identity = { [vexUserIdField]: userId } as unknown as Filter;
 
@@ -1576,7 +1576,7 @@ export interface UserContextData {
  * existed working.
  */
 export function userIdOfToken(tokenData: Record<string, unknown> | undefined): string | undefined {
-    return (tokenData?.vexUserId as string | undefined) ?? (tokenData?._id as string | undefined);
+    return (tokenData?.userId as string | undefined) ?? (tokenData?._id as string | undefined);
 }
 
 const als = new AsyncLocalStorage<UserContextData>();
@@ -3725,7 +3725,7 @@ export default class JWTService {
     public returnToken(userProfile: UserWithRelations) {
         const sanitizedProfile = this.sanitizeUser(userProfile);
         const accessToken = this.generateToken(this.tokenPayload(userProfile), undefined, process.env.ACCESS_TOKEN_EXPIRE_TIME);
-        const refreshToken = this.generateToken({ vexUserId: this.userIdOf(userProfile) }, 0, process.env.REFRESH_TOKEN_EXPIRE_TIME);
+        const refreshToken = this.generateToken({ userId: this.userIdOf(userProfile) }, 0, process.env.REFRESH_TOKEN_EXPIRE_TIME);
 
         return {
             profile: sanitizedProfile,
@@ -3753,7 +3753,7 @@ export default class JWTService {
     public tokenPayload(user: UserWithRelations) {
         return {
             ...this.sanitizeUser(user),
-            vexUserId: this.userIdOf(user),
+            userId: this.userIdOf(user),
             vexRole: rolesOf(user)
         };
     }

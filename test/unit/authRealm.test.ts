@@ -105,7 +105,7 @@ describe("realm claim on minted tokens", () => {
         expect(source).toContain("if (authRealm !== undefined) data.realm = authRealm;");
         expect(source).toContain("private generateToken(");
         expect(source).toContain("const accessToken = this.generateToken(this.tokenPayload(userProfile)");
-        expect(source).toContain("const refreshToken = this.generateToken({ vexUserId: this.userIdOf(userProfile) }");
+        expect(source).toContain("const refreshToken = this.generateToken({ userId: this.userIdOf(userProfile) }");
     });
 });
 
