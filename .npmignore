@@ -2,6 +2,8 @@ src/
 plan/
 output/
 tsc_out/
+.tmp/ 
+.github/ 
 
 # Test suites and the e2e harness state (generated app + its npm cache) — not needed in the package
 test/
