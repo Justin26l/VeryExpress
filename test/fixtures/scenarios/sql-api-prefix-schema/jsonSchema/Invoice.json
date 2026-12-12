@@ -1,0 +1,14 @@
+{
+    "type": "object",
+    "x-documentConfig": {
+        "documentName": "Invoice",
+        "schema": "public",
+        "restApi": { "methods": ["get"] }
+    },
+    "required": ["number"],
+    "properties": {
+        "_id": { "type": "string", "x-format": "PrimaryUUID", "index": true },
+        "number": { "type": "string", "maxLength": 32 },
+        "total": { "type": "integer" }
+    }
+}

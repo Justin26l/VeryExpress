@@ -2,7 +2,7 @@
     "type": "object",
     "x-documentConfig": {
         "documentName": "MenuItem",
-        "schema": "fnb",
+        "schema": "app",
         "restApi": { "methods": [] }
     },
     "required": ["name"],

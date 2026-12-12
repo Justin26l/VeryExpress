@@ -29,6 +29,7 @@ Each `.json` file defines one REST resource. Filename must match `x-documentConf
 | `isolation` | `array<object>` | no | Query terms the repository adds to every read and write. `{ field, source, onMissing }` — see [isolation rules](#isolation-rules). |
 | `dataIsolation` | `object` | no | Legacy single-field form: `{ "field": "ownerId" }`. Normalized into `isolation`. |
 | `schema` | `string` | no | PostgreSQL schema the table is created in. Defaults to `public`. SQL target only. See [named schemas](#named-schemas). |
+| `restApi.pathPrefix` | `string` | no | One or two lowercase route segments in front of the document route. Read when `app.apiPathPrefix` is `custom`. See [route prefixes](#route-prefixes). |
 
 ### `methods` values
 
@@ -92,6 +93,48 @@ Consequences:
 - Foreign keys are not supported across schemas. Generation warns when a relation points at a
   document in a different schema.
 - `dbType: "mongo"` ignores the key; generation warns.
+
+### Route prefixes
+
+`app.apiPathPrefix` in `vex.config.json` puts a project segment in front of every generated document
+controller route:
+
+| Value | Prefix source | `MenuItem.json` result |
+| --- | --- | --- |
+| `none` (default) | none | `@Route("menuitem")` |
+| `custom` | `x-documentConfig.restApi.pathPrefix` | `@Route("app/menuitem")` |
+| `schema` | `x-documentConfig.schema` | `@Route("app/menuitem")` |
+
+A prefix is one or two lowercase segments (`^[a-z][a-z0-9_-]*$` each, e.g. `app` or `v1/app`).
+`api` is refused: generated routes already sit under `tsoa.json`'s `basePath`.
+
+```jsonc
+"x-documentConfig": {
+    "documentName": "MenuItem",
+    "schema": "app",
+    "restApi": {
+        "methods": ["get", "getList"],
+        "pathPrefix": "app"
+    }
+}
+```
+
+- A document without a prefix source keeps its flat route, so one project may mix both shapes.
+- In `schema` mode a document with no `schema`, or with `"schema": "public"`, stays flat: `public` is
+  the absence of a schema, not a namespace.
+- `restApi.pathPrefix` is read only in `custom` mode. Declaring it in another mode warns once per
+  run and changes nothing.
+- `schema` mode needs the SQL target. `dbType: "mongo"` has no schema to read, so it warns and keeps
+  every route flat.
+- Two documents that resolve to the same route stop generation, because tsoa rejects duplicate
+  controller paths.
+- `tenant.scope` matches request paths. A project that turns a prefix on updates those values too.
+
+```ts
+// _controllers/MenuItemController.gen.ts, with app.apiPathPrefix: "schema"
+@Route("app/menuitem")
+@Tags("MenuItem")
+```
 
 ---
 

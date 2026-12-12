@@ -70,7 +70,9 @@ Run with `KEEP_TMP=1` to stop the temp dirs being deleted, and `UPDATE_GOLDEN=1`
 | `sql-verify-only` | `auth.verifyOnly: true` — verifies tokens minted elsewhere: `Authentication` without the account-state read, no login stack, no account tables |
 | `sql-delete-tables` | `auth.deleteAccount.deleteTables` cleanup: one soft-deleted table and one hard-deleted table |
 | `sql-auth-realm` | `auth.realm`: the generated `AuthRealm.gen.ts`, the `realm` claim on both token kinds, and the `401` branch in `Authentication` and the refresh route |
-| `sql-schema-specified` | `x-documentConfig.schema`: three documents in `kernel` / `fnb` / `accounting`, the generated `SchemaName.gen.ts` and the connector that creates the schemas |
+| `sql-schema-specified` | `x-documentConfig.schema`: three documents in `kernel` / `app` / `accounting`, the generated `SchemaName.gen.ts` and the connector that creates the schemas |
+| `sql-api-prefix-document` | `app.apiPathPrefix: "pathPrefix"`: one document carries `restApi.pathPrefix`, the other stays flat |
+| `sql-api-prefix-schema` | `app.apiPathPrefix: "schema"`: routes follow the PostgreSQL schema, and `public` / no schema stay flat |
 
 ## End-to-end contract test
 

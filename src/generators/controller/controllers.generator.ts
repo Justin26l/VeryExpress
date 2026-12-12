@@ -17,6 +17,8 @@ export async function compile(options: {
     modelDir: string,
     compilerOptions: types.compilerOptions,
     allSchemas?: types.jsonSchema[],
+    /** resolved `@Route` path for this document; see preprocess/apiPathPrefix.ts */
+    apiRoute: string,
 }): Promise<void> {
     const schema = options.jsonSchema as types.jsonSchema;
     const schemaConfig = schema["x-documentConfig"];
@@ -48,6 +50,7 @@ export async function compile(options: {
         modelPath: controllerToModelPath,
         typePath: controllerToTypePath,
         documentName: schemaConfig.documentName,
+        routePath: options.apiRoute,
         fields,
         idType,
         restApiMethods: schemaConfig.restApi.methods,

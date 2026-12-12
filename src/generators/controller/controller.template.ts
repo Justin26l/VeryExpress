@@ -11,6 +11,8 @@ export default function controllerTemplate(templateOptions: {
     modelPath: string;
     typePath: string;
     documentName: string;
+    /** resolved `@Route` path — `<prefix>/<document>` or the bare document name */
+    routePath: string;
     fields: TsoaFieldDef[];
     idType: string;
     restApiMethods: string[];
@@ -20,14 +22,13 @@ export default function controllerTemplate(templateOptions: {
     /** fields the server owns — the request body type omits them */
     requestManagedFields?: string[];
 }): string {
-    const { documentName, idType, restApiMethods, restApiNoRelations, restApiJoinWhitelist, compilerOptions, modelPath, typePath, requestManagedFields = [] } = templateOptions;
+    const { documentName, routePath, idType, restApiMethods, restApiNoRelations, restApiJoinWhitelist, compilerOptions, modelPath, typePath, requestManagedFields = [] } = templateOptions;
     const useRBAC = utils.generator.isRbacEnabled(compilerOptions);
     const useAuth = utils.generator.isTokenVerificationEnabled(compilerOptions);
     const useTenant = utils.generator.tenantUsesClaim(compilerOptions);
     const cleanId = compilerOptions.app.allowApiCreateUpdate_id
         ? ""
         : "if ((body as any)._id) delete (body as any)._id;";
-    const routePath = documentName.toLowerCase();
 
     // Request body type. When the schema declares server-managed fields (reserved `default`
     // keywords, primary key), the interface generator emits `Payload{Doc}` without them, so the

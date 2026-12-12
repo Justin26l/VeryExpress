@@ -65,7 +65,7 @@ Conditional emission:
 
 ```jsonc
 {
-  "app": { "enableSwagger": true, "showSoftDeleted": false },
+  "app": { "enableSwagger": true, "showSoftDeleted": false, "apiPathPrefix": "none" },
   "auth": {
     "localAuth": true,
     "useHttpOnlyCookieToken": true,
@@ -75,6 +75,13 @@ Conditional emission:
   "useRBAC": { "roles": ["visitor", "member", "admin"], "default": "admin" }
 }
 ```
+
+`app.apiPathPrefix` decides the `@Route` of every document controller: `none` (default) keeps
+`<document>`, `custom` reads `x-documentConfig.restApi.pathPrefix`, `schema` reads
+`x-documentConfig.schema`. The prefix sits in the controller route because `tsoa.json` carries one
+`basePath` per run. Only document controllers are affected — `AuthController` (`/auth`),
+`TenantController` (`/tenant`) and hand-written controllers keep their routes. See
+[`docs/vexJsonSchema.md`](../vexJsonSchema.md#route-prefixes).
 
 RBAC is **opt-in**: it is generated only when `useRBAC` is present *and* declares at
 least one role (`utils.generator.isRbacEnabled`). Omitting the key, or passing

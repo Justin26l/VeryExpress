@@ -987,7 +987,7 @@ export interface UserContextData {
 /**
  * Pure: identity value carried by a verified access token.
  *
- * `vexUserId` is the schema-declared identity (the field tagged `x-vexData: "userId"`,
+ * `userId` is the schema-declared identity (the field tagged `x-vexData: "userId"`,
  * which the auth module copies into the token); `_id` keeps tokens issued before that claim
  * existed working.
  */
@@ -1116,7 +1116,7 @@ import { vexDbSchemas } from "./../_types/SchemaName.gen";
 
 export * from "./../_types/MenuItem.gen";
 
-@Entity({ schema: vexDbSchemas.fnb, name: "menuitem" })
+@Entity({ schema: vexDbSchemas.app, name: "menuitem" })
 export class MenuItemEntity implements Partial<MenuItem> {
     @PrimaryGeneratedColumn("uuid")
     _id!: string;
@@ -2351,11 +2351,11 @@ export type PayloadMenuItem = Omit<MenuItem, "_id">;
  */
 
 /** PostgreSQL schemas declared by x-documentConfig.schema */
-export type SchemaName = "accounting" | "fnb" | "kernel";
+export type SchemaName = "accounting" | "app" | "kernel";
 
 export enum vexDbSchemas {
     "accounting" = "accounting",
-    "fnb" = "fnb",
+    "app" = "app",
     "kernel" = "kernel",
 }
 

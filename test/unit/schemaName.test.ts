@@ -33,13 +33,13 @@ describe("collectDeclaredSchemas", () => {
     it("collects every declared schema once, in lexical order", () => {
         const schemas = [
             doc("Task", "kernel"),
-            doc("MenuItem", "fnb"),
+            doc("MenuItem", "app"),
             doc("Invoice", "accounting"),
             doc("Note", "kernel"),
             doc("Plain"),
         ];
 
-        expect(collectDeclaredSchemas(schemas)).toEqual(["accounting", "fnb", "kernel"]);
+        expect(collectDeclaredSchemas(schemas)).toEqual(["accounting", "app", "kernel"]);
     });
 
     it("returns an empty list when no document declares a schema", () => {
@@ -49,22 +49,22 @@ describe("collectDeclaredSchemas", () => {
 
 describe("schemaNameTemplate", () => {
     it("emits the union type and the runtime list from the same values", () => {
-        const source = schemaNameTemplate(["accounting", "fnb", "kernel"]);
+        const source = schemaNameTemplate(["accounting", "app", "kernel"]);
 
-        expect(source).toContain('export type SchemaName = "accounting" | "fnb" | "kernel";');
+        expect(source).toContain('export type SchemaName = "accounting" | "app" | "kernel";');
         expect(source).toContain(`export enum vexDbSchemas {
     "accounting" = "accounting",
-    "fnb" = "fnb",
+    "app" = "app",
     "kernel" = "kernel",
 }`);
     });
 
     it("keeps every member aligned on one indent level", () => {
-        const source = schemaNameTemplate(["fnb", "kernel"]);
+        const source = schemaNameTemplate(["app", "kernel"]);
         const members = source.split("\n").filter(line => line.startsWith("    ") && line.includes(" = "));
 
         expect(members).toEqual([
-            '    "fnb" = "fnb",',
+            '    "app" = "app",',
             '    "kernel" = "kernel",',
         ]);
     });

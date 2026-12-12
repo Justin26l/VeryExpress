@@ -1,5 +1,6 @@
 import * as types from "~/types/types";
 import { isAuthEnabled, isJwtAuthEnabled, isRbacEnabled, isVerifyOnlyAuthEnabled } from "~/utils/generator";
+import { describeApiPathPrefixModes, isApiPathPrefixMode } from "~/preprocess/apiPathPrefix";
 
 /**
  * Refuse a non-boolean for a switch that is documented as a boolean.
@@ -129,6 +130,15 @@ function checkDeleteAccount(options: types.compilerOptions): void {
     checkStringArray(setting.deleteTables, "auth.deleteAccount.deleteTables");
 }
 
+function checkApiPathPrefix(options: types.compilerOptions): void {
+    const mode = options.app?.apiPathPrefix;
+    if (mode === undefined || isApiPathPrefixMode(mode)) return;
+
+    throw new Error(
+        `vex.config app.apiPathPrefix must be ${describeApiPathPrefixModes()}, got ${JSON.stringify(mode)}`,
+    );
+}
+
 export function checkConfigValid(options: types.compilerOptions): void {
     if(!options) {
         throw new Error("vex.config is undefined");
@@ -150,6 +160,7 @@ export function checkConfigValid(options: types.compilerOptions): void {
     checkAuth(options);
     checkTenant(options);
     checkDeleteAccount(options);
+    checkApiPathPrefix(options);
 }
 
 export default {

@@ -10,6 +10,7 @@ import { validateSoftDeleteFields } from "./preprocess/softDelete";
 import { validateIsolationFields } from "./preprocess/isolation";
 import { validateDeleteAccountConfig } from "./preprocess/deleteAccount";
 import { validateAuthDocuments } from "./preprocess/authDocuments";
+import { resolveApiRoutes } from "./preprocess/apiPathPrefix";
 
 import * as types from "./types/types";
 import * as userSchemaGen from "./generators/projectSettings/userSchema.generator";
@@ -195,6 +196,13 @@ export async function generate(
     // identity row at generation time
     validateDeleteAccountConfig(documents, options);
 
+    // one prefix mode resolves every controller route; a collision between two documents is a
+    // duplicate tsoa route, so it stops generation here
+    const apiRoutes = resolveApiRoutes(
+        documents.map((doc) => ({ path: doc.path, schema: doc.schema })),
+        options,
+    );
+
     await roleGen.compile({
         schemas: documents.map((doc) => doc.schema),
         roleSourceDir: dir.roleSrcDir,
@@ -249,6 +257,7 @@ export async function generate(
             modelDir: dir.modelDir,
             compilerOptions: options || utils.generator.defaultCompilerOptions,
             allSchemas: documents.map(d => d.schema),
+            apiRoute: apiRoutes.get(doc.config.documentName) ?? doc.config.documentName.toLowerCase(),
         });
 
         routeData.push({

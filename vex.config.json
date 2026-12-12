@@ -10,7 +10,8 @@
         "useObjectID": true,
         "allowApiCreateUpdate_id": false,
         "useStatefulRedisAuth": false,
-        "showSoftDeleted": false
+        "showSoftDeleted": false,
+        "apiPathPrefix": "custom"
     },
     "auth": {
         "localAuth": true,

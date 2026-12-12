@@ -30,6 +30,8 @@ interface NewRestApi {
     methods: string[];
     joinWhitelist?: string[];
     noRelations?: boolean;
+    /** keys added after this migration, carried through untouched */
+    [key: string]: unknown;
 }
 
 interface NewDocumentConfig {
@@ -43,6 +45,7 @@ interface NewDocumentConfig {
 function migrateDocumentConfig(old: OldDocumentConfig, current: Record<string, any>): NewDocumentConfig {
 
     const restApi: NewRestApi = {
+        ...current.restApi,
         methods: current.restApi?.methods ?? (old.apiSkipRoute ? [] : (old.methods ?? [])),
         joinWhitelist: current.restApi?.joinWhitelist ?? old.apiJoinWhitelist ?? undefined,
         noRelations: current.restApi?.noRelations ?? old.noApiRelations ?? undefined,

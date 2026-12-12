@@ -74,6 +74,22 @@ describe("migration v0.6.14-alpha: migrateSchemaFile", () => {
         });
     });
 
+    it("keeps restApi keys the migration does not know", () => {
+        const file = writeSchema({
+            "x-documentConfig": {
+                documentName: "Prefixed",
+                restApi: { methods: ["get"], pathPrefix: "app" },
+            },
+        });
+
+        migrateSchemaFile(file);
+
+        expect(readSchema(file)["x-documentConfig"].restApi).toEqual({
+            methods: ["get"],
+            pathPrefix: "app",
+        });
+    });
+
     it("maps apiSkipRoute to an empty methods list", () => {
         const file = writeSchema({
             "x-documentConfig": { documentName: "NoRoute", apiSkipRoute: true, methods: ["get"] },

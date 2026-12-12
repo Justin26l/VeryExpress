@@ -47,6 +47,7 @@ async function main() {
     config.app.enableSwagger = config.app.enableSwagger ?? true,
     config.app.useUserSchema = config.app.useUserSchema ?? true,
     config.app.allowApiCreateUpdate_id = config.app.allowApiCreateUpdate_id ?? false;
+    config.app.apiPathPrefix = config.app.apiPathPrefix ?? "none";
     // config.app.useStatefulRedisAuth = config.app.useStatefulRedisAuth ?? false;
 
     // RBAC — opt-in. `useRBAC` stays undefined unless the config asks for it with

@@ -1,7 +1,7 @@
 # 删除账号统一 tombstone + realm token 边界
 
 状态：草案，决策已定（见「已定决策」）。
-范围：只改 VeryExpress 生成器（本仓）。应用侧（admin backend / fnb app-api）的改动不在本计划内。
+范围：只改 VeryExpress 生成器（本仓）。应用侧（admin backend / 业务 app）的改动不在本计划内。
 
 ## 已定决策
 

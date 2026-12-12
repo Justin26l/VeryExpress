@@ -1,0 +1,23 @@
+{
+    "jsonSchemaDir": "./schemas",
+    "rootDir": "./out",
+    "dbType": "sql",
+    "app": {
+        "enableSwagger": true,
+        "useUserSchema": false,
+        "useObjectID": true,
+        "allowApiCreateUpdate_id": false,
+        "apiPathPrefix": "schema"
+    },
+    "auth": {
+        "localAuth": false,
+        "useHttpOnlyCookieToken": false,
+        "oauthProviders": {
+            "google": false,
+            "github": false
+        }
+    },
+    "generator": {
+        "commitBeforeGenerate": false
+    }
+}

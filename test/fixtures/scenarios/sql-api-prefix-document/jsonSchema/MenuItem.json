@@ -1,0 +1,16 @@
+{
+    "type": "object",
+    "x-documentConfig": {
+        "documentName": "MenuItem",
+        "restApi": {
+            "methods": ["get", "getList"],
+            "pathPrefix": "app"
+        }
+    },
+    "required": ["name"],
+    "properties": {
+        "_id": { "type": "string", "x-format": "PrimaryUUID", "index": true },
+        "name": { "type": "string" },
+        "price": { "type": "number", "precision": 10 }
+    }
+}

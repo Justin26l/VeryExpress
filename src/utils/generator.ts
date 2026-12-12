@@ -188,6 +188,7 @@ export const defaultCompilerOptions: types.compilerOptions = {
         useStatefulRedisAuth: false,
         allowApiCreateUpdate_id: false,
         showSoftDeleted: false,
+        apiPathPrefix: "none",
     },
     useRBAC: {
         roles: ["user"],

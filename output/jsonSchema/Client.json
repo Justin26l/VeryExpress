@@ -4,6 +4,7 @@
         "documentName": "Client",
         "schema": "business",
         "restApi": {
+            "pathPrefix": "cliieeennnnttttt",
             "methods": [
                 "get",
                 "post",

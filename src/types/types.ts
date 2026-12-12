@@ -8,6 +8,15 @@ export interface VexMeta {
     files: { [relPath: string]: VexFileMeta };
 }
 
+/**
+ * Where a controller route gets its project segment.
+ *
+ * `none` keeps `<document>`; `custom` reads `x-documentConfig.restApi.pathPrefix`;
+ * `schema` reads `x-documentConfig.schema`. See docs/plan/api-path-prefix.md.
+ */
+export type ApiPathPrefixMode = "none" | "custom" | "schema";
+export const apiPathPrefixModes: ApiPathPrefixMode[] = ["none", "custom", "schema"];
+
 export interface compilerOptions {
     jsonSchemaDir: string,
     openapiDir: string,
@@ -37,6 +46,8 @@ export interface compilerOptions {
          * flip it. See docs/features/accountDeletion.md.
          */
         showSoftDeleted?: boolean,
+        /** Project-level segment in front of every document route. Absent = `"none"`. */
+        apiPathPrefix?: ApiPathPrefixMode,
     },
 
     useRBAC?: {
@@ -274,6 +285,8 @@ export interface documentConfig {
         methods: schemaMethod[];
         joinWhitelist?: string[];
         noRelations?: boolean;
+        /** Route segment in front of the document route. Read when app.apiPathPrefix is `custom`. */
+        pathPrefix?: string;
     };
     /** Legacy single-field form; kept as input and normalized into `isolation`. */
     dataIsolation?: DataIsolationConfig;

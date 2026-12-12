@@ -85,7 +85,7 @@ Read from `vex.config.json → jsonSchemaDir` (this repo: `./output/jsonSchema`)
 |---|---|---|
 | Generated files | `{DocName}{Type}.gen.ts` | `UserController.gen.ts` |
 | Controller class | PascalCase | `UserController` |
-| REST route | `documentName.toLowerCase()` | `/user` |
+| REST route | `app.apiPathPrefix` prefix + `documentName.toLowerCase()` | `/user`, `app/menuitem` |
 | Template function | camelCase default export beside its generator | `controllerTemplate()` |
 | Role class | `Role{Name}` | `RoleAdmin` |
 
