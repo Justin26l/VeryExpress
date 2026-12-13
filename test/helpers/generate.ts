@@ -51,6 +51,13 @@ export function runGeneration(scenarioDir: string): GenerationResult {
         }
     }
 
+    // Anything else in the fixture (a host project, a dependent project's generated registry) is
+    // copied as-is, so a scenario can exercise import paths that leave `out/`.
+    for (const entry of fs.readdirSync(scenarioDir, { withFileTypes: true })) {
+        if (entry.name === "vex.config.json" || entry.name === "jsonSchema") continue;
+        fs.cpSync(path.join(scenarioDir, entry.name), path.join(workDir, entry.name), { recursive: true });
+    }
+
     const result = spawnSync(process.execPath, [distEntry], {
         cwd: workDir,
         encoding: "utf8",

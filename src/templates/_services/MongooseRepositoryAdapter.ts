@@ -2,8 +2,8 @@
 import { Model, Document } from "mongoose";
 import { VexRepository, Select, Filter, Join, VexPagination, VexResErr } from "../_types/vex";
 import UserContext from "../_middlewares/UserContext.gen";
-import { entityIsolation, DataIsolationEntry } from "../_middlewares/DataIsolationRegistry.gen";
-import { entityVexFields, entitySoftDeleteFields, showSoftDeleted, VexFieldEntry } from "../_middlewares/VexFieldRegistry.gen";
+import { entityIsolation, DataIsolationEntry } from "../_registry/DataIsolationRegistry.gen";
+import { entityVexFields, entitySoftDeleteFields, showSoftDeleted, VexFieldEntry } from "../_registry/VexFieldRegistry.gen";
 import utils from "../_utils";
 
 /** When a framework-managed field is written. */

@@ -100,7 +100,7 @@ column would drop every row written before it existed. `required` + `default: fa
 
 ## Query semantics
 
-`app.showSoftDeleted` is a **generation-time constant** baked into `VexFieldRegistry.gen.ts`, so no
+`app.showSoftDeleted` is a **generation-time constant** baked into `_registry/VexFieldRegistry.gen.ts`, so no
 request can flip it. There is deliberately no soft-delete key in `Filter<T>`: `Filter` is the shape
 of every HTTP `filter` body, so a filter-level escape hatch would be a client-side bypass.
 

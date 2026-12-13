@@ -24,7 +24,7 @@ If `joinWhitelist` is not set, the preprocessor auto-populates it with ALL detec
 
 ## Generated artifacts
 
-- `JoinWhitelistRegistry.gen.ts` — Static map of `documentName → { relationName → relatedDocumentName }`
+- `_registry/JoinWhitelistRegistry.gen.ts` — Static map of `documentName → { relationName → relatedDocumentName }`
 - `JoinWhitelistMiddleware` — Reads the `join` query param, validates each entry against the registry, strips invalid entries
 
 ## Behavior

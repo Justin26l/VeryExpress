@@ -1,0 +1,28 @@
+{
+    "jsonSchemaDir": "./schemas",
+    "rootDir": "./out",
+    "dbType": "sql",
+    "app": {
+        "mode": "dependent",
+        "hostDir": "../host",
+        "enableSwagger": true,
+        "useUserSchema": false,
+        "allowApiCreateUpdate_id": false
+    },
+    "auth": {
+        "localAuth": false,
+        "deleteAccount": false,
+        "oauthProviders": {
+            "google": false,
+            "github": false
+        },
+        "verifyOnly": true
+    },
+    "tenant": {
+        "enable": true,
+        "IsolationMode": "preSelect"
+    },
+    "generator": {
+        "commitBeforeGenerate": false
+    }
+}

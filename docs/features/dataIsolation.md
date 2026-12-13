@@ -7,7 +7,7 @@ still accepted and normalized into it.
 ## How it works
 
 1. Declare `isolation` in `x-documentConfig` of a JSON Schema.
-2. The generator writes `DataIsolationRegistry.gen.ts`: entity class name → rule list.
+2. The generator writes `_registry/DataIsolationRegistry.gen.ts`: entity class name → rule list.
 3. `Authentication.middleware` establishes the request scope as an `AsyncLocalStorage` store
    (`UserContext`) from the verified access token.
 4. Both repository adapters read the registry at runtime and resolve every rule from that scope.

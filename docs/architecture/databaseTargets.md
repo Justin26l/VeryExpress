@@ -115,7 +115,7 @@ Declared per entity in `x-documentConfig → isolation: [{ field, source, onMiss
 
 Generation produces three pieces:
 
-1. `DataIsolationRegistry.gen.ts` (`src/generators/middlewares/dataIsolationRegistry.generator.ts`) —
+1. `_registry/DataIsolationRegistry.gen.ts` (`src/generators/middlewares/dataIsolationRegistry.generator.ts`) —
    entity → rule list (`field`, `source`, `onMissing`)
 2. `UserContext.ts` — `AsyncLocalStorage` carrying the request scope (`tokenData`, `requestedTenantId`,
    `tenantId`). `Authentication.middleware` writes the verified token; in tenant `option` mode the
@@ -136,7 +136,7 @@ Full guides: [`docs/features/dataIsolation.md`](../features/dataIsolation.md),
 Columns declared with a reserved `default` keyword (`onCreateTimestamp`, `onUpdateUserId`, …) are filled by
 the repository adapters on `create` / `update` / `replace` — a shared helper strips client-supplied values
 first, then injects per write phase. Both targets implement it; the entity → field map comes from
-`VexFieldRegistry.gen.ts` (`src/generators/middlewares/vexFieldRegistry.generator.ts`), which also exports the
+`_registry/VexFieldRegistry.gen.ts` (`src/generators/middlewares/vexFieldRegistry.generator.ts`), which also exports the
 `x-vexData: "userId"` identity field the token pipeline reads. A `create` that declares `onCreateUserId` but
 finds no identity in `UserContext` throws rather than writing NULL.
 
@@ -144,7 +144,7 @@ Guide: [`docs/features/auditFields.md`](../features/auditFields.md).
 
 ## Join whitelist
 
-`src/generators/middlewares/joinWhitelistRegistry.generator.ts` emits a static entity → allowed-joins map consumed by `JoinWhitelistMiddleware.ts`. Populated from `x-documentConfig.restApi.joinWhitelist`; auto-filled by `jsonSchemaForeignKeys.ts` when unset. Controllers with a whitelist get `@Middlewares(JoinWhitelistMiddleware.middleware("<DocName>"))`.
+`src/generators/middlewares/joinWhitelistRegistry.generator.ts` emits `_registry/JoinWhitelistRegistry.gen.ts`, a static entity → allowed-joins map consumed by `JoinWhitelistMiddleware.ts`. Populated from `x-documentConfig.restApi.joinWhitelist`; auto-filled by `jsonSchemaForeignKeys.ts` when unset. Controllers with a whitelist get `@Middlewares(JoinWhitelistMiddleware.middleware("<DocName>"))`.
 
 See [`docs/features/joinWhitelist.md`](../features/joinWhitelist.md) and [`docs/features/ForeignKey.md`](../features/ForeignKey.md).
 

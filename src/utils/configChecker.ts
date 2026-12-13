@@ -1,6 +1,9 @@
+import path from "path";
+
 import * as types from "~/types/types";
-import { isAuthEnabled, isJwtAuthEnabled, isRbacEnabled, isVerifyOnlyAuthEnabled } from "~/utils/generator";
+import { isAuthEnabled, isJwtAuthEnabled, isRbacEnabled, isTenantEnabled, isVerifyOnlyAuthEnabled, tenantIsolationMode } from "~/utils/generator";
 import { describeApiPathPrefixModes, isApiPathPrefixMode } from "~/preprocess/apiPathPrefix";
+import * as projectMode from "~/preprocess/projectMode";
 
 /**
  * Refuse a non-boolean for a switch that is documented as a boolean.
@@ -139,6 +142,57 @@ function checkApiPathPrefix(options: types.compilerOptions): void {
     );
 }
 
+/**
+ * `app.mode: "dependent"` changes which infrastructure this project contains, so it must not
+ * declare a feature that only exists in the project owning that infrastructure.
+ */
+function checkProjectMode(options: types.compilerOptions): void {
+    const mode = options.app?.mode;
+    if (mode !== undefined && !types.projectModes.includes(mode)) {
+        throw new Error(
+            `vex.config app.mode must be ${types.projectModes.map(m => `"${m}"`).join(" or ")}, ` +
+            `got ${JSON.stringify(mode)}`,
+        );
+    }
+
+    checkStringArray(options.app?.dependents, "app.dependents");
+
+    if (!projectMode.isDependent(options)) return;
+
+    const hostDir = options.app?.hostDir;
+    if (typeof hostDir !== "string" || hostDir.trim() === "") {
+        throw new Error(
+            `vex.config app.mode is "dependent" but app.hostDir is missing — it names the host ` +
+            `project root, relative to rootDir "${options.rootDir}".`,
+        );
+    }
+
+    if (path.resolve(options.rootDir, hostDir) === path.resolve(options.rootDir)) {
+        throw new Error(
+            `vex.config app.hostDir resolves to rootDir "${path.resolve(options.rootDir)}" — a ` +
+            `project cannot host itself.`,
+        );
+    }
+
+    projectMode.assertHostFiles(options);
+
+    if (isAuthEnabled(options)) {
+        throw new Error(
+            `vex.config app.mode is "dependent" but a sign-in method is enabled. The host app signs ` +
+            `users in and this project only verifies tokens: set auth.verifyOnly to true and turn ` +
+            `off auth.localAuth, auth.firebase and every oauthProvider in this project.`,
+        );
+    }
+
+    if (isTenantEnabled(options) && tenantIsolationMode(options) !== "preSelect") {
+        throw new Error(
+            `vex.config app.mode is "dependent" cannot combine with ` +
+            `tenant.IsolationMode "${tenantIsolationMode(options)}" — it needs the tenant endpoints, ` +
+            `which live in the project that signs users in. Use "preSelect".`,
+        );
+    }
+}
+
 export function checkConfigValid(options: types.compilerOptions): void {
     if(!options) {
         throw new Error("vex.config is undefined");
@@ -161,6 +215,7 @@ export function checkConfigValid(options: types.compilerOptions): void {
     checkTenant(options);
     checkDeleteAccount(options);
     checkApiPathPrefix(options);
+    checkProjectMode(options);
 }
 
 export default {

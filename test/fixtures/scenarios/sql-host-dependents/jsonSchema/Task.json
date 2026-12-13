@@ -1,0 +1,30 @@
+{
+    "type": "object",
+    "x-documentConfig": {
+        "documentName": "Task",
+        "restApi": {
+            "methods": ["get", "getList", "post"]
+        }
+    },
+    "required": ["title"],
+    "properties": {
+        "_id": {
+            "type": "string",
+            "x-format": "PrimaryUUID",
+            "index": true
+        },
+        "title": {
+            "type": "string"
+        },
+        "createdAt": {
+            "type": "string",
+            "x-format": "Timestamp",
+            "default": "onCreateTimestamp"
+        },
+        "ownerId": {
+            "type": "string",
+            "x-format": "UUID",
+            "index": true
+        }
+    }
+}

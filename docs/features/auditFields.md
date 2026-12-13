@@ -106,7 +106,7 @@ The generated JWT payload carries the identity explicitly, so no consumer needs 
 
 ## 4. Runtime behaviour (write paths)
 
-A generated registry (`VexFieldRegistry.gen.ts`, entity → `[{ field, type }]`) is read by the repository
+A generated registry (`_registry/VexFieldRegistry.gen.ts`, entity → `[{ field, type }]`) is read by the repository
 adapters. Both adapters apply the same two-step rule:
 
 1. **Strip** — every declared auto field is removed from caller-supplied data. A client can never forge

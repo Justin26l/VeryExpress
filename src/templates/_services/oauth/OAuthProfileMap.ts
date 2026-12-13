@@ -1,7 +1,7 @@
 // {{headerComment}}
 import { Profile } from "passport";
 import { UserWithRelations } from "./../../_types/User.gen";
-import { entitySoftDeleteFields } from "./../../_middlewares/VexFieldRegistry.gen";
+import { entitySoftDeleteFields } from "./../../_registry/VexFieldRegistry.gen";
 
 export interface IProfile extends Profile {
     [key: string]: any;

@@ -1,11 +1,13 @@
 
-import controllerTemplate, { TsoaFieldDef } from "./controller.template";
+import controllerTemplate, { ControllerImports, TsoaFieldDef } from "./controller.template";
 
 import utils from "./../../utils";
 import log from "./../../utils/logger";
 
 import * as types from "./../../types/types";
 import { collectRequestManagedFields } from "../../preprocess/auditFields";
+import { isDependent, importSpecifier, requireHostFile } from "../../preprocess/projectMode";
+import { isRbacEnabled, isTokenVerificationEnabled, tenantUsesClaim } from "../../utils/generator";
 
 
 /**
@@ -57,12 +59,51 @@ export async function compile(options: {
         restApiJoinWhitelist: schemaConfig.restApi.joinWhitelist !== undefined,
         restApiNoRelations: Boolean(schemaConfig.restApi.noRelations),
         compilerOptions: options.compilerOptions,
+        imports: infrastructureImports(options.compilerOptions, outPath, schemaConfig),
         // server-managed fields: the request body type omits them (see the interface generator)
         requestManagedFields: collectRequestManagedFields(
             schema,
             options.compilerOptions.app?.allowApiCreateUpdate_id ?? false,
         ),
     }));
+}
+
+/**
+ * Infrastructure import specifiers for one generated controller.
+ *
+ * In a dependent project they point at the host project. Only the imports the controller
+ * actually uses are resolved, so a host without the tenant module is not a problem for a
+ * controller that never mounts it.
+ */
+function infrastructureImports(
+    compilerOptions: types.compilerOptions,
+    outPath: string,
+    schemaConfig: types.documentConfig,
+): Partial<ControllerImports> | undefined {
+    if (!isDependent(compilerOptions)) return undefined;
+
+    const hostSpecifier = (relative: string): string =>
+        importSpecifier(outPath, requireHostFile(compilerOptions, relative));
+
+    const imports: Partial<ControllerImports> = {
+        vexTypes: hostSpecifier("src/system/_types/vex/index.ts"),
+        vexDb: hostSpecifier("src/system/_services/VexDb.gen.ts"),
+    };
+
+    if (isTokenVerificationEnabled(compilerOptions)) {
+        imports.authentication = hostSpecifier("src/system/_middlewares/Authentication.gen.ts");
+    }
+    if (schemaConfig.restApi.joinWhitelist !== undefined) {
+        imports.joinWhitelist = hostSpecifier("src/system/_middlewares/JoinWhitelistMiddleware.gen.ts");
+    }
+    if (tenantUsesClaim(compilerOptions)) {
+        imports.tenantScope = hostSpecifier("src/system/_middlewares/TenantScope.gen.ts");
+    }
+    if (isRbacEnabled(compilerOptions)) {
+        imports.rbac = hostSpecifier("src/system/_middlewares/RoleBaseAccessControl.gen.ts");
+    }
+
+    return imports;
 }
 
 function mapToTsType(prop: types.jsonSchemaPropsItem): string {

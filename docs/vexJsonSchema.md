@@ -138,6 +138,31 @@ A prefix is one or two lowercase segments (`^[a-z][a-z0-9_-]*$` each, e.g. `app`
 
 ---
 
+## Project mode
+
+`app.mode` in `vex.config.json` decides whether this project is a deployable app or a project
+inside another one:
+
+| Value | Meaning |
+| --- | --- |
+| `standalone` | Default. Generates a complete app: server, routes, services, middlewares, scaffold. |
+| `dependent` | Generates only controllers, entities, types and registry fragments. Infrastructure is imported from the host project named by `app.hostDir`; deploy scaffold is not generated. |
+
+A host lists the projects it embeds under `app.dependents`. Their registry files are merged into
+the host's `_registry/` output.
+
+```jsonc
+// dependent project
+{ "app": { "mode": "dependent", "hostDir": "../.." } }
+
+// host project
+{ "app": { "dependents": ["./src/modules/backoffice"] } }
+```
+
+Full contract: [`docs/features/dependentMode.md`](features/dependentMode.md).
+
+---
+
 ## Property fields
 
 | Field | Type | Description |

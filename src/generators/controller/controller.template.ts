@@ -7,6 +7,30 @@ export type TsoaFieldDef = {
     required: boolean;
 };
 
+/**
+ * Where the generated controller imports infrastructure from.
+ *
+ * A standalone project points at its own sibling directories. A dependent project points at the
+ * host project's files, computed per output file so no tsconfig path alias is needed.
+ */
+export interface ControllerImports {
+    vexTypes: string;
+    vexDb: string;
+    authentication: string;
+    joinWhitelist: string;
+    tenantScope: string;
+    rbac: string;
+}
+
+const localImports: ControllerImports = {
+    vexTypes: "../_types/vex",
+    vexDb: "../_services/VexDb.gen",
+    authentication: "../_middlewares/Authentication.gen",
+    joinWhitelist: "../_middlewares/JoinWhitelistMiddleware.gen",
+    tenantScope: "../_middlewares/TenantScope.gen",
+    rbac: "../_middlewares/RoleBaseAccessControl.gen",
+};
+
 export default function controllerTemplate(templateOptions: {
     modelPath: string;
     typePath: string;
@@ -21,8 +45,11 @@ export default function controllerTemplate(templateOptions: {
     compilerOptions: types.compilerOptions;
     /** fields the server owns — the request body type omits them */
     requestManagedFields?: string[];
+    /** override when the project reuses another project's infrastructure */
+    imports?: Partial<ControllerImports>;
 }): string {
     const { documentName, routePath, idType, restApiMethods, restApiNoRelations, restApiJoinWhitelist, compilerOptions, modelPath, typePath, requestManagedFields = [] } = templateOptions;
+    const imports: ControllerImports = { ...localImports, ...templateOptions.imports };
     const useRBAC = utils.generator.isRbacEnabled(compilerOptions);
     const useAuth = utils.generator.isTokenVerificationEnabled(compilerOptions);
     const useTenant = utils.generator.tenantUsesClaim(compilerOptions);
@@ -47,10 +74,10 @@ export default function controllerTemplate(templateOptions: {
     if (restApiMethods.includes("delete"))                             decoratorNames.push("Delete");
 
     const optionalImports = [
-        useRBAC ? "import RoleBaseAccessControl from \"../_middlewares/RoleBaseAccessControl.gen\";" : "",
-        useAuth ? "import Authentication from \"../_middlewares/Authentication.gen\";" : "",
-        useTenant ? "import TenantScope from \"../_middlewares/TenantScope.gen\";" : "",
-        restApiJoinWhitelist ? "import JoinWhitelistMiddleware from \"../_middlewares/JoinWhitelistMiddleware.gen\";" : "",
+        useRBAC ? `import RoleBaseAccessControl from "${imports.rbac}";` : "",
+        useAuth ? `import Authentication from "${imports.authentication}";` : "",
+        useTenant ? `import TenantScope from "${imports.tenantScope}";` : "",
+        restApiJoinWhitelist ? `import JoinWhitelistMiddleware from "${imports.joinWhitelist}";` : "",
     ].filter(Boolean).join("\n");
 
     // ── Class decorators ────────────────────────────────────────────────────────
@@ -193,8 +220,8 @@ export default function controllerTemplate(templateOptions: {
     const source = `{{headerComment}}
 import { ${decoratorNames.join(", ")} } from "tsoa";
 import * as controllerFactory from "./_ControllerFactory.gen";
-import { ${vexImports} } from "../_types/vex";
-import VexDb from "../_services/VexDb.gen";
+import { ${vexImports} } from "${imports.vexTypes}";
+import VexDb from "${imports.vexDb}";
 
 ${optionalImports}
 

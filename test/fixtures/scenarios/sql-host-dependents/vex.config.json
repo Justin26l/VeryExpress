@@ -1,0 +1,22 @@
+{
+    "jsonSchemaDir": "./schemas",
+    "rootDir": "./out",
+    "dbType": "sql",
+    "app": {
+        "dependents": ["../modules/notes"],
+        "enableSwagger": true,
+        "useUserSchema": false,
+        "allowApiCreateUpdate_id": false
+    },
+    "auth": {
+        "localAuth": false,
+        "deleteAccount": false,
+        "oauthProviders": {
+            "google": false,
+            "github": false
+        }
+    },
+    "generator": {
+        "commitBeforeGenerate": false
+    }
+}

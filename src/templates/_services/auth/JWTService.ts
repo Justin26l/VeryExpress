@@ -11,7 +11,7 @@ import { authRealm } from "../../_types/AuthRealm.gen";
 import VexDb from "../VexDb.gen";
 import { UserEntity, UserWithRelations } from "../../_models/UserModel.gen";
 import { SessionEntity, Session } from "../../_models/SessionModel.gen";
-import { vexUserIdField } from "../../_middlewares/VexFieldRegistry.gen";
+import { vexUserIdField } from "../../_registry/VexFieldRegistry.gen";
 
 interface tokenObj {
     token: string,

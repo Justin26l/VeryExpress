@@ -194,7 +194,7 @@ import JWTService from "../_services/auth/JWTService.gen";
 import VexDb from "../_services/VexDb.gen";
 import { SessionEntity, Session } from "../_models/SessionModel.gen";
 import { VexRepository, VexResponse, VexResErr, VexResOk, Filter } from "../_types/vex";
-import { vexUserIdField } from "../_middlewares/VexFieldRegistry.gen";
+import { vexUserIdField } from "../_registry/VexFieldRegistry.gen";
 import { tokenRealmMatches } from "../_types/AuthRealm.gen";
 import { tokenResponse, refreshTokenResponse${localAuth ? ', registerResponse, localLoginResponse' : '' }${deleteAccount ? ', deleteAccountResponse' : ''}${quitTenant ? ', quitTenantResponse' : ''}${firebase ? ', firebaseLoginResponse' : ''} } from "../_types/auth.gen";
 

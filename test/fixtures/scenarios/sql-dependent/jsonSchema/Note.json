@@ -1,0 +1,43 @@
+{
+    "type": "object",
+    "x-documentConfig": {
+        "documentName": "Note",
+        "schema": "notes",
+        "isolation": [
+            { "field": "tenantId", "source": "user.tenantId", "onMissing": "deny" }
+        ],
+        "restApi": {
+            "methods": ["get", "getList", "post", "patch"],
+            "joinWhitelist": ["tag"]
+        }
+    },
+    "required": ["title"],
+    "properties": {
+        "_id": {
+            "type": "string",
+            "x-format": "PrimaryUUID",
+            "index": true
+        },
+        "tenantId": {
+            "type": "string",
+            "index": true
+        },
+        "title": {
+            "type": "string"
+        },
+        "createdBy": {
+            "type": "string",
+            "x-format": "UUID",
+            "index": true,
+            "default": "onCreateUserId"
+        },
+        "tagId": {
+            "type": "string",
+            "x-foreignKey": {
+                "schemaName": "Tag",
+                "fieldName": "tagId",
+                "relationType": "many-to-one"
+            }
+        }
+    }
+}

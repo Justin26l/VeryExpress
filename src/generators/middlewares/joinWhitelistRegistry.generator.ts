@@ -1,17 +1,23 @@
 import utils from "~/utils";
 import log from "~/utils/logger";
 import * as types from "~/types/types";
+import { assertDependentRegistries, dependentEntries } from "~/preprocess/projectMode";
+import { assertNoDuplicateKeys, defaultExportMerge } from "~/utils/registryMerge";
 
 /**
- * Generates JoinWhitelistRegistry.gen.ts — a static object mapping
+ * Generates `_registry/JoinWhitelistRegistry.gen.ts` — a static object mapping
  * documentName → { relationName → relatedDocumentName }.
  *
  * Imported by JoinWhitelistMiddleware to validate join paths without
  * requiring each controller to call register() at runtime.
+ *
+ * A project that embeds dependents merges their fragments into this file; the middleware only
+ * ever runs in the host.
  */
 export async function compile(options: {
     allSchemas: types.jsonSchema[];
-    middlewareDir: string;
+    registryDir: string;
+    compilerOptions?: types.compilerOptions;
 }): Promise<void> {
     log.process("JoinWhitelist Registry");
 
@@ -26,19 +32,34 @@ export async function compile(options: {
     const entriesSource = registryEntries
         .map(({ documentName, relationMap }) =>
             `    "${documentName}": ${JSON.stringify(relationMap)}`
-        )
-        .join(",\n");
+        );
+
+    const outFile = `${options.registryDir}/JoinWhitelistRegistry.gen.ts`;
+    const fragmentFile = "JoinWhitelistRegistry.gen.ts";
+    const dependents = options.compilerOptions ? dependentEntries(options.compilerOptions) : [];
+
+    if (options.compilerOptions) assertDependentRegistries(options.compilerOptions, "JoinWhitelistRegistry.gen.ts");
+
+    assertNoDuplicateKeys(
+        registryEntries.map(entry => entry.documentName),
+        dependents,
+        fragmentFile,
+        "this project",
+    );
+
+    const merge = defaultExportMerge({ outFile, fileName: fragmentFile, entries: dependents });
+    const importLines = merge.imports.length > 0 ? `${merge.imports.join("\n")}\n\n` : "";
+    const body = [...entriesSource, ...merge.spreads.default].join(",\n");
 
     const source = `// {{headerComment}}
-const joinWhitelistRegistry: Record<string, Record<string, string>> = {
-${entriesSource}
+${importLines}const joinWhitelistRegistry: Record<string, Record<string, string>> = {
+${body}
 };
 
 export default joinWhitelistRegistry;
 `;
 
-    const outPath = `${options.middlewareDir}/JoinWhitelistRegistry.gen.ts`;
-    utils.common.writeFile("JoinWhitelist Registry", outPath, utils.template.format(source));
+    utils.common.writeFile("JoinWhitelist Registry", outFile, utils.template.format(source));
 }
 
 /**

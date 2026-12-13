@@ -131,7 +131,7 @@ This file covers only what every session needs. Deeper material lives in `docs/`
 | [`docs/vexJsonSchema.md`](docs/vexJsonSchema.md) | Full JSON Schema reference — `x-documentConfig`, `x-foreignKey`, `x-format`, `x-vexData` |
 | [`docs/developmentNote.md`](docs/developmentNote.md) | Why no ts-node, esbuild/dist working dir, `FUNC{{ }}` intent |
 | [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md) | Setup, branch/PR workflow, PR checklist |
-| [`docs/features/`](docs/features/) | foreignKey, apiUsage, rbac, dataIsolation, tenantIsolation, filterOperators, joinWhitelist, auditFields, accountDeletion |
+| [`docs/features/`](docs/features/) | foreignKey, apiUsage, rbac, dataIsolation, tenantIsolation, filterOperators, joinWhitelist, auditFields, accountDeletion, dependentMode |
 | [`docs/appGenerated/auth.md`](docs/appGenerated/auth.md) | JWT rolling keys, OAuth2 providers |
 | [`docs/plan/`](docs/plan/) | Design records and implementation plans — the one place that narrates decisions and rejected alternatives |
 | [`docs/roadMap/`](docs/roadMap/) | Released features and version milestones |

@@ -116,7 +116,7 @@ import { DecodedIdToken } from "firebase-admin/auth";
 import { UserEntity, UserWithRelations } from "../../_models/UserModel.gen";
 import { UserAuthProfilesEntity, UserAuthProfiles } from "../../_models/UserAuthProfilesModel.gen";
 import { VexRepository, VexResErr } from "../../_types/vex";
-import { entitySoftDeleteFields } from "../../_middlewares/VexFieldRegistry.gen";
+import { entitySoftDeleteFields } from "../../_registry/VexFieldRegistry.gen";
 import { firebaseAuth, isFirebaseAvailable } from "./FirebaseAdmin.gen";
 import VexDb from "../VexDb.gen";
 import utils from "../../_utils";${rbacImports}

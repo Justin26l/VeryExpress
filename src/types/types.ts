@@ -5,6 +5,8 @@ export interface VexFileMeta {
 
 export interface VexMeta {
     lastGeneratedVersion?: string;
+    /** Version the host project recorded, in `dependent` mode. */
+    hostVexVersion?: string;
     files: { [relPath: string]: VexFileMeta };
 }
 
@@ -16,6 +18,15 @@ export interface VexMeta {
  */
 export type ApiPathPrefixMode = "none" | "custom" | "schema";
 export const apiPathPrefixModes: ApiPathPrefixMode[] = ["none", "custom", "schema"];
+
+/**
+ * Who owns the runtime infrastructure.
+ *
+ * `standalone` is a deployable app. `dependent` is a project embedded in a host project and
+ * imports the host's database access, middleware and types. See docs/plan/dependent-mode.md.
+ */
+export type ProjectMode = "standalone" | "dependent";
+export const projectModes: ProjectMode[] = ["standalone", "dependent"];
 
 export interface compilerOptions {
     jsonSchemaDir: string,
@@ -48,6 +59,16 @@ export interface compilerOptions {
         showSoftDeleted?: boolean,
         /** Project-level segment in front of every document route. Absent = `"none"`. */
         apiPathPrefix?: ApiPathPrefixMode,
+
+        /** Absent means `"standalone"`. */
+        mode?: ProjectMode,
+        /** Host project root, relative to `rootDir`. Required when `mode` is `"dependent"`. */
+        hostDir?: string,
+        /**
+         * Projects this one embeds, as paths relative to `rootDir`. Their generated registry files
+         * are merged into this project's `_registry/` output.
+         */
+        dependents?: string[],
     },
 
     useRBAC?: {

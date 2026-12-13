@@ -106,7 +106,7 @@ import TenantService from "../_services/TenantService.gen";
 import VexDb from "../_services/VexDb.gen";
 import UserContext from "../_middlewares/UserContext.gen";
 import Authentication from "../_middlewares/Authentication.gen";
-import { vexUserIdField } from "../_middlewares/VexFieldRegistry.gen";
+import { vexUserIdField } from "../_registry/VexFieldRegistry.gen";
 import { UserEntity, User } from "../_models/UserModel.gen";
 import { VexRepository, VexResponse, VexResErr, VexResOk, Filter } from "../_types/vex";
 import { tokenResponse } from "../_types/auth.gen";${tenantTypeImport}${tenantIdImport}

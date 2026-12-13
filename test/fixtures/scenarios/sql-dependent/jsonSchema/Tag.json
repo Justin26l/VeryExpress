@@ -1,0 +1,20 @@
+{
+    "type": "object",
+    "x-documentConfig": {
+        "documentName": "Tag",
+        "restApi": {
+            "methods": ["get", "getList", "post"]
+        }
+    },
+    "required": ["label"],
+    "properties": {
+        "_id": {
+            "type": "string",
+            "x-format": "PrimaryUUID",
+            "index": true
+        },
+        "label": {
+            "type": "string"
+        }
+    }
+}

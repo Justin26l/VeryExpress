@@ -49,7 +49,7 @@ function sortKeys(value: unknown): unknown {
 export function canonicalizeMetaJson(content: string): string {
     try {
         return `${JSON.stringify(sortKeys(JSON.parse(content)), null, 2)
-            .replace(/"(lastWriteVersion|lastGeneratedVersion)": "[^"]*"/g, '"$1": "<version>"')}\n`;
+            .replace(/"(lastWriteVersion|lastGeneratedVersion|hostVexVersion)": "[^"]*"/g, '"$1": "<version>"')}\n`;
     }
     catch {
         // never let a normalization helper be the reason a golden test fails

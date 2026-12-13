@@ -11,6 +11,7 @@ import { validateIsolationFields } from "./preprocess/isolation";
 import { validateDeleteAccountConfig } from "./preprocess/deleteAccount";
 import { validateAuthDocuments } from "./preprocess/authDocuments";
 import { resolveApiRoutes } from "./preprocess/apiPathPrefix";
+import { isDependent } from "./preprocess/projectMode";
 
 import * as types from "./types/types";
 import * as userSchemaGen from "./generators/projectSettings/userSchema.generator";
@@ -83,7 +84,19 @@ export async function generate(
         typeDir: path.posix.join(options.sysDir, "_types"),
         serviceDir: path.posix.join(options.sysDir, "_services"),
         utilsDir: path.posix.join(options.sysDir, "_utils"),
+        registryDir: path.posix.join(options.sysDir, "_registry"),
     };
+
+    // A dependent project owns no runtime, so the directories that hold one are not created.
+    const dependentMode = isDependent(options);
+    const runtimeDirs = [
+        dir.roleDir,
+        dir.routeDir,
+        dir.middlewareDir,
+        dir.serviceDir,
+        dir.utilsDir,
+    ];
+    const businessDirs = [dir.controllerDir, dir.modelDir, dir.typeDir, dir.registryDir];
 
     const routeData: {
         route: string,
@@ -95,17 +108,20 @@ export async function generate(
     if (!fs.existsSync(options.rootDir)) { fs.mkdirSync(options.rootDir); }
     if (!fs.existsSync(options.srcDir)) { fs.mkdirSync(options.srcDir); }
     if (!fs.existsSync(options.sysDir)) { fs.mkdirSync(options.sysDir); }
-    if (!fs.existsSync(dir.roleSrcDir)) { fs.mkdirSync(dir.roleSrcDir); }
-    Object.values(dir).forEach((path: string) => {
-        if (!fs.existsSync(path)) { fs.mkdirSync(path); }
+    const managedDirs = dependentMode ? businessDirs : [...businessDirs, ...runtimeDirs, dir.roleSrcDir];
+    managedDirs.forEach((path: string) => {
+        if (!fs.existsSync(path)) { fs.mkdirSync(path, { recursive: true }); }
     });
 
     // Runs before anything is copied or written: an unusable `auth.realm` stops the run instead of
     // producing an app whose token boundary differs from what the operator configured.
-    await authRealmGen.compile({
-        compilerOptions: options,
-        typeDir: dir.typeDir,
-    });
+    // A dependent project mints no token, so the boundary belongs to the host.
+    if (!dependentMode) {
+        await authRealmGen.compile({
+            compilerOptions: options,
+            typeDir: dir.typeDir,
+        });
+    }
 
     // No auth method means no identity and no session, so the templates that name them are not
     // copied at all; `cleanupStaleFiles` removes the ones an earlier run emitted.
@@ -127,28 +143,42 @@ export async function generate(
         return authEnabled || !AUTH_ONLY_TEMPLATES[templateDir].includes(entryPath);
     };
 
-    utils.common.copyDir(path.join(__dirname, "templates", "_controllers"), dir.controllerDir, options, true);
-    utils.common.copyDir(path.join(__dirname, "templates", "_middlewares"), dir.middlewareDir, options, true, authGate("_middlewares"));
-    utils.common.copyDir(path.join(__dirname, "templates", "_routes"), dir.routeDir, options, true, authGate("_routes"));
-    utils.common.copyDir(path.join(__dirname, "templates", "_services"), dir.serviceDir, options, true, authGate("_services"));
-    utils.common.copyDir(path.join(__dirname, "templates", "_types"), dir.typeDir, options, true, authGate("_types"));
-    utils.common.copyDir(path.join(__dirname, "templates", "_utils"), dir.utilsDir, options, true);
-    utils.common.copyDir(path.join(__dirname, "templates", "root"), options.rootDir, options, false);
-    utils.common.copyDir(path.join(__dirname, "templates", "jsonSchema"), options.jsonSchemaDir, options, true, authGate("jsonSchema"));
-    if (utils.generator.isRbacEnabled(options)) {
-        utils.common.copyDir(path.join(__dirname, "templates", "_roles"), dir.roleDir, options, true);
-        utils.common.copyDir(path.join(__dirname, "templates", "jsonSchemaRBAC"), options.jsonSchemaDir, options, true);
+    // A dependent project contributes business artefacts only: the host owns the server, the
+    // routes, the connection, the middlewares, the utils and the deploy scaffold. Its one
+    // controller-side template is the shared base class.
+    const onlyControllerFactory = (entryPath: string): boolean => entryPath === "_ControllerFactory.ts";
+
+    utils.common.copyDir(
+        path.join(__dirname, "templates", "_controllers"),
+        dir.controllerDir,
+        options,
+        true,
+        dependentMode ? onlyControllerFactory : undefined,
+    );
+
+    if (!dependentMode) {
+        utils.common.copyDir(path.join(__dirname, "templates", "_middlewares"), dir.middlewareDir, options, true, authGate("_middlewares"));
+        utils.common.copyDir(path.join(__dirname, "templates", "_routes"), dir.routeDir, options, true, authGate("_routes"));
+        utils.common.copyDir(path.join(__dirname, "templates", "_services"), dir.serviceDir, options, true, authGate("_services"));
+        utils.common.copyDir(path.join(__dirname, "templates", "_types"), dir.typeDir, options, true, authGate("_types"));
+        utils.common.copyDir(path.join(__dirname, "templates", "_utils"), dir.utilsDir, options, true);
+        utils.common.copyDir(path.join(__dirname, "templates", "root"), options.rootDir, options, false);
+        utils.common.copyDir(path.join(__dirname, "templates", "jsonSchema"), options.jsonSchemaDir, options, true, authGate("jsonSchema"));
+        if (utils.generator.isRbacEnabled(options)) {
+            utils.common.copyDir(path.join(__dirname, "templates", "_roles"), dir.roleDir, options, true);
+            utils.common.copyDir(path.join(__dirname, "templates", "jsonSchemaRBAC"), options.jsonSchemaDir, options, true);
+        }
+
+        // the tenant module's mapping table belongs to the membership layer, which resolves the caller
+        // from a token; a header-only deployment owns no mapping table. An existing schema is left
+        // alone so the app can extend it.
+        if (utils.generator.isTenantMembershipEnabled(options)) {
+            utils.common.copyDir(path.join(__dirname, "templates", "tenantJsonSchema"), options.jsonSchemaDir, options, false);
+        }
+
+        await userSchemaGen.compile({ compilerOptions: options || utils.generator.defaultCompilerOptions });
     }
 
-    // the tenant module's mapping table belongs to the membership layer, which resolves the caller
-    // from a token; a header-only deployment owns no mapping table. An existing schema is left
-    // alone so the app can extend it.
-    if (utils.generator.isTenantMembershipEnabled(options)) {
-        utils.common.copyDir(path.join(__dirname, "templates", "tenantJsonSchema"), options.jsonSchemaDir, options, false);
-    }
-    
-    await userSchemaGen.compile({ compilerOptions: options || utils.generator.defaultCompilerOptions });
-    
     formatJsonSchemaRoleDefinition({ compilerOptions: options || utils.generator.defaultCompilerOptions });
     
     // sort so document order — and therefore generated registry/route output — is
@@ -203,13 +233,15 @@ export async function generate(
         options,
     );
 
-    await roleGen.compile({
-        schemas: documents.map((doc) => doc.schema),
-        roleSourceDir: dir.roleSrcDir,
-        roleOutDir: dir.roleDir, 
-        middlewareDir: dir.middlewareDir,
-        compilerOptions: options || utils.generator.defaultCompilerOptions
-    });
+    if (!dependentMode) {
+        await roleGen.compile({
+            schemas: documents.map((doc) => doc.schema),
+            roleSourceDir: dir.roleSrcDir,
+            roleOutDir: dir.roleDir, 
+            middlewareDir: dir.middlewareDir,
+            compilerOptions: options || utils.generator.defaultCompilerOptions
+        });
+    }
 
     // PostgreSQL schemas declared by the project: the union type, and the connector that creates
     // them before synchronize builds tables inside them
@@ -221,10 +253,12 @@ export async function generate(
         compilerOptions: options || utils.generator.defaultCompilerOptions,
     });
 
-    await vexDbConnectorGen.compile({
-        serviceDir: dir.serviceDir,
-        schemasDeclared: declaredSchemas.length > 0,
-    });
+    if (!dependentMode) {
+        await vexDbConnectorGen.compile({
+            serviceDir: dir.serviceDir,
+            schemasDeclared: declaredSchemas.length > 0,
+        });
+    }
 
     await Promise.all(documents.map( async (doc: { path: string, config: types.documentConfig, schema: types.jsonSchema }) => {
         await interfaceGen.compile(
@@ -269,99 +303,96 @@ export async function generate(
         return;
     }));
 
-    // generate join whitelist registry (centralized static map, used by JoinWhitelistMiddleware)
+    // Registries are data, not middleware: they live under `_registry/`, and a project that
+    // embeds dependents merges their fragments into the same files the adapters import.
     await joinWhitelistRegistryGen.compile({
         allSchemas: documents.map(d => d.schema),
-        middlewareDir: dir.middlewareDir,
+        registryDir: dir.registryDir,
+        compilerOptions: options,
     });
 
     // generate data isolation registry (entity → ownership field mapping, used by TypeOrmRepositoryAdapter)
     await dataIsolationRegistryGen.compile({
         allSchemas: documents.map(d => d.schema),
-        middlewareDir: dir.middlewareDir,
+        registryDir: dir.registryDir,
+        compilerOptions: options,
     });
 
     // generate vex field registry (entity → auto-written audit fields + identity field, used by both adapters)
     await vexFieldRegistryGen.compile({
         allSchemas: documents.map(d => d.schema),
         documents: documents.map(d => ({ path: d.path, schema: d.schema })),
-        middlewareDir: dir.middlewareDir,
+        registryDir: dir.registryDir,
         compilerOptions: options,
     });
 
-    // tenant module — every file is emitted only when `vex.config.tenant.enable` is true;
-    // cleanupStaleFiles removes them when the feature is turned off
-    await tenantScopeContextGen.compile({
-        compilerOptions: options,
-        middlewareDir: dir.middlewareDir,
-    });
+    if (!dependentMode) {
+        // tenant module — every file is emitted only when `vex.config.tenant.enable` is true;
+        // cleanupStaleFiles removes them when the feature is turned off
+        await tenantScopeContextGen.compile({
+            compilerOptions: options,
+            middlewareDir: dir.middlewareDir,
+        });
 
-    await tenantScopeGen.compile({
-        compilerOptions: options,
-        middlewareDir: dir.middlewareDir,
-    });
+        await tenantScopeGen.compile({
+            compilerOptions: options,
+            middlewareDir: dir.middlewareDir,
+        });
 
-    await tenantServiceGen.compile({
-        compilerOptions: options,
-        serviceDir: dir.serviceDir,
-    });
+        await tenantServiceGen.compile({
+            compilerOptions: options,
+            serviceDir: dir.serviceDir,
+        });
 
-    await tenantControllerGen.compile({
-        compilerOptions: options,
-        controllerDir: dir.controllerDir,
-        typeDir: dir.typeDir,
-    });
+        await tenantControllerGen.compile({
+            compilerOptions: options,
+            controllerDir: dir.controllerDir,
+            typeDir: dir.typeDir,
+        });
 
-    // generate sql migrations
-    // if (options.dbType === "sql") {
-    //     await sqlMigrationGen.compile({
-    //         schemas: documents.map((d) => d.schema),
-    //         outDir: dir.modelDir,
-    //     });
-    // }
+        // verify-only: Authentication and JWTService are re-emitted without the account side
+        await authenticationGen.compile({
+            compilerOptions: options,
+            middlewareDir: dir.middlewareDir,
+        });
 
-    // verify-only: Authentication and JWTService are re-emitted without the account side
-    await authenticationGen.compile({
-        compilerOptions: options,
-        middlewareDir: dir.middlewareDir,
-    });
+        await jwtServiceGen.compile({
+            compilerOptions: options,
+            serviceDir: dir.serviceDir,
+        });
 
-    await jwtServiceGen.compile({
-        compilerOptions: options,
-        serviceDir: dir.serviceDir,
-    });
+        // generate account-state guard — Authentication.middleware imports it unconditionally,
+        // so it is emitted for every project (no-op when the identity document is not soft-deletable)
+        await accountStateGuardGen.compile({
+            documents: documents.map(d => ({ path: d.path, schema: d.schema })),
+            serviceDir: dir.serviceDir,
+            compilerOptions: options,
+        });
 
-    // generate account-state guard — Authentication.middleware imports it unconditionally,
-    // so it is emitted for every project (no-op when the identity document is not soft-deletable)
-    await accountStateGuardGen.compile({
-        documents: documents.map(d => ({ path: d.path, schema: d.schema })),
-        serviceDir: dir.serviceDir,
-        compilerOptions: options,
-    });
+        // generate account-deletion service (identity domain; only when the feature is enabled)
+        await accountDeletionGen.compile({
+            documents: documents.map(d => ({ path: d.path, schema: d.schema })),
+            serviceDir: dir.serviceDir,
+            compilerOptions: options,
+        });
 
-    // generate account-deletion service (identity domain; only when the feature is enabled)
-    await accountDeletionGen.compile({
-        documents: documents.map(d => ({ path: d.path, schema: d.schema })),
-        serviceDir: dir.serviceDir,
-        compilerOptions: options,
-    });
+        // generate the Firebase sign-in runtime (service account loader + verifier/provisioner service).
+        // The login-page wiring module is written for every project, as a no-op when the switch is off.
+        await firebaseAuthGen.compile({
+            serviceDir: dir.serviceDir,
+            routeDir: dir.routeDir,
+            compilerOptions: options,
+        });
 
-    // generate the Firebase sign-in runtime (service account loader + verifier/provisioner service).
-    // The login-page wiring module is written for every project, as a no-op when the switch is off.
-    await firebaseAuthGen.compile({
-        serviceDir: dir.serviceDir,
-        routeDir: dir.routeDir,
-        compilerOptions: options,
-    });
+        await routeGen.compile({
+            routesDir: dir.routeDir,
+            compilerOptions: options || utils.generator.defaultCompilerOptions
+        });
 
-    await routeGen.compile({
-        routesDir: dir.routeDir,
-        compilerOptions: options || utils.generator.defaultCompilerOptions
-    });
+        await serverGen.compile(options);
 
-    await serverGen.compile(options);
-
-    await projectSettingsGen.compile(options);
+        await projectSettingsGen.compile(options);
+    }
 
     // record last generated version once after full generation
     utils.common.saveVexMeta();

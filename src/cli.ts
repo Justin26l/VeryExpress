@@ -8,6 +8,7 @@ import { runMigrations } from "./migration";
 
 import utils from "./utils";
 import log from "./utils/logger";
+import { scaffoldAppMode } from "./preprocess/projectMode";
 
 import pkg from "../package.json";
 import { compilerOptions } from "./types/types";
@@ -79,6 +80,19 @@ async function main() {
         process.exit(1);
     }
 
+    // `vex -i appmode` scaffolds the project-mode keys with placeholder values. It carries no
+    // value arguments on purpose: the placeholders are meant to be edited in place.
+    // minimist reads `-i appmode` as `{ i: "appmode" }`, so the value on the flag and a positional
+    // token are both accepted.
+    const initFlag = args["i"];
+    const scaffoldMode = initFlag === "appmode"
+        || args._.some((arg: string) => String(arg).toLowerCase() === "appmode");
+    const initRequested = initFlag === true || scaffoldMode
+        || String(args._[0]).toLowerCase() === "i";
+    if (initRequested && scaffoldMode) {
+        scaffoldAppMode(config);
+    }
+
     // set compiler options
     log.process("validate vex.config.json");
     utils.common.setCompilerOptions(config);
@@ -103,6 +117,8 @@ async function main() {
     vex <args>
         <empty> : Generate with param from vex.config.json.
         -i : Initialize, Create file vex.config.json. 
+        -i appmode : Write the project-mode placeholders. Edit them in vex.config.json,
+                     then generate the dependent project before the one that embeds it.
         -j : Set jsonSchemaDir (configured: ${config.jsonSchemaDir})
         -o : Set rootDir (configured: ${config.rootDir})
 
@@ -131,6 +147,15 @@ async function main() {
                 }
                 path += "/";
             });
+        }
+
+        if (scaffoldMode) {
+            processEnd(
+                "Very Express CLI : app.mode placeholders written to vex.config.json.\n" +
+                "    app.mode      : \"dependent\" (use \"standalone\" to remove the dependency)\n" +
+                "    app.hostDir   : path to the host project root, relative to rootDir\n" +
+                "    app.dependents: paths to the projects this one embeds (remove if unused)",
+            );
         }
 
         processEnd("Very Express CLI : Initialization Complete.");

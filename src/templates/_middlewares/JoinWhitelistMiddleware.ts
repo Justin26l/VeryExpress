@@ -1,7 +1,7 @@
 // {{headerComment}}
 import { Request, Response, NextFunction } from "express";
 import { VexResErr } from "../_types/vex";
-import joinWhitelistRegistry from "./JoinWhitelistRegistry.gen";
+import joinWhitelistRegistry from "../_registry/JoinWhitelistRegistry.gen";
 
 /**
  * Validates join paths against the centralized whitelist registry.

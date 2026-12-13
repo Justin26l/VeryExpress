@@ -2,6 +2,7 @@ import * as types from "../types/types";
 import log from "../utils/logger";
 import { isAuthenticationEnabled } from "../utils/generator";
 import { collectIsolationFields } from "./isolation";
+import { isDependent } from "./projectMode";
 
 /**
  * Auto-written audit / ownership fields.
@@ -321,7 +322,9 @@ export function validateAuditFields(
     const usesUserIdKeyword = documents.some(doc => collectVexFields(doc.schema).some(
         f => f.type === types.vexDefaultKeyword.OnCreateUserId || f.type === types.vexDefaultKeyword.OnUpdateUserId
     ));
-    if (usesUserIdKeyword && !ctx.identity) {
+    // A dependent project is stamped by the host's adapter, which reads the host's registry: the
+    // identity does not have to exist as a local column.
+    if (usesUserIdKeyword && !ctx.identity && !isDependent(compilerOptions)) {
         ctx.problems.push(
             `Schema declares "onCreateUserId" / "onUpdateUserId" defaults but no field is tagged ` +
             `x-vexData "userId" — the framework has no identity source to read from.`
