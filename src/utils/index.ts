@@ -4,6 +4,7 @@ import template from "./template";
 import jsonSchema from "./jsonSchema";
 import logger from "./logger";
 import configChecker from "./configChecker";
+import naming from "./naming";
 
 export default {
     common,
@@ -11,5 +12,6 @@ export default {
     template,
     jsonSchema,
     logger,
-    configChecker
+    configChecker,
+    naming,
 };

@@ -3,6 +3,7 @@ import log from "~/utils/logger";
 import * as types from "~/types/types";
 import { assertDependentRegistries, dependentEntries } from "~/preprocess/projectMode";
 import { assertNoDuplicateKeys, defaultExportMerge } from "~/utils/registryMerge";
+import { resolveRelationsMap, DocumentRelations } from "~/utils/naming";
 
 /**
  * Generates `_registry/JoinWhitelistRegistry.gen.ts` — a static object mapping
@@ -21,10 +22,12 @@ export async function compile(options: {
 }): Promise<void> {
     log.process("JoinWhitelist Registry");
 
+    const relationsMap = resolveRelationsMap(options.allSchemas);
+
     const registryEntries = options.allSchemas
         .map(schema => {
             const documentName = schema["x-documentConfig"].documentName;
-            const relationMap = buildRelationMap(schema);
+            const relationMap = buildRelationMap(schema, relationsMap.get(documentName));
             return { documentName, relationMap };
         })
         .filter(entry => Object.keys(entry.relationMap).length > 0);
@@ -66,13 +69,30 @@ export default joinWhitelistRegistry;
  * Build a map of { relationName → relatedDocumentName } for a schema,
  * filtered by restApi.joinWhitelist if present.
  */
-export function buildRelationMap(schema: types.jsonSchema): Record<string, string> {
+export function buildRelationMap(
+    schema: types.jsonSchema,
+    resolvedRelations?: DocumentRelations,
+): Record<string, string> {
     const whitelist = schema["x-documentConfig"].restApi.joinWhitelist;
     const whitelistSet = whitelist ? new Set(whitelist) : null;
 
     const map: Record<string, string> = {};
 
-    // local FK properties on this schema
+    if (resolvedRelations) {
+        for (const rel of resolvedRelations.local) {
+            if (!whitelistSet || whitelistSet.has(rel.propertyName)) {
+                map[rel.propertyName] = rel.targetDoc;
+            }
+        }
+        for (const rel of resolvedRelations.inverse) {
+            if (!whitelistSet || whitelistSet.has(rel.propertyName)) {
+                map[rel.propertyName] = rel.sourceDoc;
+            }
+        }
+        return map;
+    }
+
+    // fallback when called without allSchemas (unit tests)
     for (const prop of Object.values(schema.properties ?? {})) {
         const fk = (prop as types.jsonSchemaPropsItem)["x-foreignKey"];
         if (fk) {
@@ -83,7 +103,6 @@ export function buildRelationMap(schema: types.jsonSchema): Record<string, strin
         }
     }
 
-    // reverse FK relations populated by preprocess
     for (const fkProp of schema.interface?.fkProps ?? []) {
         const relationName = utils.common.camelCase(fkProp.propName);
         if (!whitelistSet || whitelistSet.has(relationName)) {

@@ -211,6 +211,7 @@ export interface jsonSchema {
 export interface fkProps {
     propName: string;
     interfaceName: string;
+    inversePropertyName?: string;
     relationType: DbRelationType;
     imports: string[];
 }
@@ -230,6 +231,7 @@ export interface jsonSchemaPropsItem {
     };
     items?: jsonSchemaPropsItem;
     enum?: string[];
+    "x-enumName"?: string;
     required?: boolean | string[];
     index?: boolean;
     unique?: string[];

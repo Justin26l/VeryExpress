@@ -3,11 +3,13 @@ import log from "../../utils/logger";
 import utils from "~/utils";
 import * as types from "~/types/types";
 import { collectRequestManagedFields } from "~/preprocess/auditFields";
+import { resolveEnumNameMap, resolveRelationsMap } from "~/utils/naming";
 
 export async function compile(
     jsonSchema: types.jsonSchema, 
     outputPath: string,
     compilerOptions?: types.compilerOptions,
+    allSchemas?: types.jsonSchema[],
 ): Promise<void> {
     const title = String(outputPath.split("/").pop()?.split(".")[0]);
     log.process(`Type : ${title} > ${outputPath}`);
@@ -44,8 +46,8 @@ export async function compile(
                 unknownAny: true,
             }
         )
-        .then(interfaceString => applyFkToInterface(interfaceString, jsonSchema))
-        .then(interfaceString => appendEnumDeclarations(interfaceString, jsonSchema))
+        .then(interfaceString => applyFkToInterface(interfaceString, jsonSchema, allSchemas))
+        .then(interfaceString => appendEnumDeclarations(interfaceString, jsonSchema, allSchemas))
         .then(interfaceString => appendPayloadType(interfaceString, jsonSchema, requestManagedFields));
 
     utils.common.writeFile(title, outputPath, "// {{headerComment}}\n" + content);
@@ -79,25 +81,30 @@ function appendPayloadType(
         `export type Payload${interfaceName} = Omit<${interfaceName}, ${omitted}>;\n`;
 }
 
-function applyFkToInterface(interfaceString: string, jsonSchema: types.jsonSchema): string {
-    const currentDocumnetName = jsonSchema["x-documentConfig"]?.documentName;
+function applyFkToInterface(
+    interfaceString: string,
+    jsonSchema: types.jsonSchema,
+    allSchemas?: types.jsonSchema[],
+): string {
+    const currentDocumentName = jsonSchema["x-documentConfig"]?.documentName;
+    const relationsMap = resolveRelationsMap(allSchemas ?? [jsonSchema]);
+    const docRelations = relationsMap.get(currentDocumentName);
 
-    // Reverse FK relations (other schemas pointing to this one)
-    const reverseFkProps = (jsonSchema.interface?.fkProps || [])
-        .filter((fkProp, index, self) => index === self.findIndex((p) => p.propName === fkProp.propName));
+    const reverseFkProps: types.fkProps[] = (docRelations?.inverse ?? []).map((rel) => ({
+        propName: rel.propertyName,
+        interfaceName: utils.common.pascalCase(rel.sourceDoc),
+        inversePropertyName: rel.inversePropertyName,
+        relationType: rel.relationType,
+        imports: [],
+    }));
 
-    // Direct FK relations (this schema's own x-foreignKey properties / pointing to other schemas)
-    const directFkProps: types.fkProps[] = [];
-    for (const prop of Object.values(jsonSchema.properties ?? {})) {
-        const fk = (prop as types.jsonSchemaPropsItem)["x-foreignKey"];
-        if (fk) {
-            const propName = utils.common.camelCase(fk.schemaName);
-            const interfaceName = utils.common.pascalCase(fk.schemaName);
-            if (!directFkProps.some((p) => p.propName === propName)) {
-                directFkProps.push({ propName, interfaceName, relationType: fk.relationType as types.DbRelationType, imports: [] });
-            }
-        }
-    }
+    const directFkProps: types.fkProps[] = (docRelations?.local ?? []).map((rel) => ({
+        propName: rel.propertyName,
+        interfaceName: utils.common.pascalCase(rel.targetDoc),
+        inversePropertyName: rel.inversePropertyName,
+        relationType: rel.relationType,
+        imports: [],
+    }));
 
     const joinWhitelist = jsonSchema["x-documentConfig"]?.restApi?.joinWhitelist as string[] | undefined;
     const allFkProps = [...reverseFkProps, ...directFkProps];
@@ -115,11 +122,11 @@ function applyFkToInterface(interfaceString: string, jsonSchema: types.jsonSchem
     //   type TaskWithApiRelationsWoClient = Omit<TaskWithApiRelations, 'client'>;
     const buildRelationsBlock = (props: typeof allFkProps, typeSuffix: string): string => {
         const woTypes = new Map<string, string>();
-        const backRefName = utils.common.camelCase(currentDocumnetName);
 
         const propsLines = props.map((fkProp) => {
             const interfaceName = fkProp.interfaceName + typeSuffix;
             const isArray = fkProp.relationType === types.DbRelationType.OneToMany ? "[]" : "";
+            const backRefName = fkProp.inversePropertyName ?? utils.common.camelCase(currentDocumentName);
             const woTypeName = `${interfaceName}Wo${utils.common.pascalCase(backRefName)}`;
 
             if (!fkProp.imports.includes(interfaceName)) fkProp.imports.push(interfaceName);
@@ -154,14 +161,20 @@ function applyFkToInterface(interfaceString: string, jsonSchema: types.jsonSchem
     return updatedInterface;
 }
 
-function appendEnumDeclarations(interfaceString: string, jsonSchema: types.jsonSchema): string {
+function appendEnumDeclarations(
+    interfaceString: string,
+    jsonSchema: types.jsonSchema,
+    allSchemas?: types.jsonSchema[],
+): string {
     let updatedInterface = interfaceString;
+    const documentName = jsonSchema["x-documentConfig"].documentName;
+    const enumNameMap = resolveEnumNameMap(allSchemas ?? [jsonSchema]);
 
     for (const key of Object.keys(jsonSchema.properties ?? {})) {
         const prop = jsonSchema.properties[key];
         if (!prop.enum || !Array.isArray(prop.enum)) continue;
 
-        const enumName = utils.common.pascalCase(key) + "Enum";
+        const enumName = enumNameMap.get(`${documentName}.${key}`)!;
         const enumBody = prop.enum.map((v: string) => `    ${v} = "${v}"`).join(",\n");
         const enumDeclaration = `export enum ${enumName} {\n${enumBody}\n}`;
 

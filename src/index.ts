@@ -265,6 +265,7 @@ export async function generate(
             doc.schema as any,
             path.join(dir.typeDir, `${doc.config.documentName}.gen.ts`),
             options || utils.generator.defaultCompilerOptions,
+            documents.map(d => d.schema),
         );
 
         if (options.dbType === "mongo") {

@@ -1675,7 +1675,7 @@ export class UserEntity implements Partial<User> {
  */
 
 import { Entity, Column, PrimaryGeneratedColumn, Index, Relation, JoinColumn, ManyToOne } from "typeorm";
-import { UserRole, RoleEnum } from "./../_types/UserRole.gen";
+import { UserRole, UserRoleRoleEnum } from "./../_types/UserRole.gen";
 import { UserEntity, User } from "./UserModel.gen";
 
 export * from "./../_types/UserRole.gen";
@@ -1690,8 +1690,8 @@ export class UserRoleEntity implements Partial<UserRole> {
     userId!: string;
 
     @Index()
-    @Column({type: "enum", nullable: false, enum: ["visitor","member","admin"], enumName: "RoleEnum"})
-    role!: RoleEnum;
+    @Column({type: "enum", nullable: false, enum: ["visitor","member","admin"], enumName: "UserRoleRoleEnum"})
+    role!: UserRoleRoleEnum;
 
     @ManyToOne(() => UserEntity)
     @JoinColumn({ name: "userId" })
@@ -5252,7 +5252,7 @@ import { UserWithRelations } from "./User.gen";
 export interface UserRole {
     _id?: string;
     userId: string;
-    role: RoleEnum;
+    role: UserRoleRoleEnum;
 }
 
 /** Full DB relations — internal use only, no whitelist restriction */
@@ -5271,7 +5271,7 @@ export interface UserRoleApiRelations {
 
 export type UserRoleWithApiRelations = UserRole & UserRoleApiRelations;
 
-export enum RoleEnum {
+export enum UserRoleRoleEnum {
     visitor = "visitor",
     member = "member",
     admin = "admin"

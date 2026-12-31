@@ -1,4 +1,5 @@
 import utils from "~/utils";
+import { resolveRelationsMap } from "~/utils/naming";
 import * as types from "../types/types";
 
 export function applyFkMetadata(documents: Array<{
@@ -6,21 +7,37 @@ export function applyFkMetadata(documents: Array<{
     config: types.documentConfig;
     schema: types.jsonSchema;
 }>): void {
-    let schemaMap: { [key: string]: types.jsonSchema } = {};
+    const schemaMap: { [key: string]: types.jsonSchema } = {};
 
     documents.forEach((document) => {
         document.schema.parentSchemas = {};
+        document.schema.interface = { fkProps: [] };
         schemaMap[document.config.documentName] = document.schema;
     });
 
+    const relationsMap = resolveRelationsMap(documents.map((doc) => doc.schema));
+
     documents.forEach((doc) => {
-        schemaMap = updateRelations(schemaMap, doc.schema);
+        const docName = doc.config.documentName;
+        const resolved = relationsMap.get(docName);
+        if (!resolved) return;
+
+        doc.schema.interface = {
+            fkProps: resolved.inverse.map((rel) => ({
+                propName: rel.propertyName,
+                interfaceName: utils.common.pascalCase(rel.sourceDoc),
+                inversePropertyName: rel.inversePropertyName,
+                relationType: rel.relationType,
+                imports: [],
+            })),
+        };
     });
 
     // Auto-populate restApi.joinWhitelist with all relation names if not explicitly set, then write back to file
     documents.forEach((doc) => {
         if (doc.config.restApi.joinWhitelist == undefined) {
-            const whitelist = collectAllRelationNames(doc.schema);
+            const resolved = relationsMap.get(doc.config.documentName);
+            const whitelist = collectAllRelationNames(resolved);
             doc.config.restApi.joinWhitelist = whitelist;
             doc.schema["x-documentConfig"].restApi.joinWhitelist = whitelist;
             writeApiJoinWhitelistToFile(doc.path, whitelist);
@@ -45,52 +62,12 @@ function writeApiJoinWhitelistToFile(schemaPath: string, whitelist: string[]): v
 }
 
 /**
- * Collect all direct relation property names for a schema.
- * - Local FK fields: camelCase(fk.schemaName)
- * - Reverse FK relations: camelCase(propName) from interface.fkProps
+ * Collect all resolved direct and reverse relation property names for a schema.
  */
-function collectAllRelationNames(schema: types.jsonSchema): string[] {
+function collectAllRelationNames(resolved?: { local: Array<{ propertyName: string }>; inverse: Array<{ propertyName: string }> }): string[] {
+    if (!resolved) return [];
     const names = new Set<string>();
-
-    // local FK properties on this schema
-    for (const prop of Object.values(schema.properties ?? {})) {
-        const fk = (prop as types.jsonSchemaPropsItem)["x-foreignKey"];
-        if (fk) {
-            names.add(utils.common.camelCase(fk.schemaName));
-        }
-    }
-
-    // reverse FK relations populated by applyFkMetadata
-    for (const fkProp of schema.interface?.fkProps ?? []) {
-        names.add(utils.common.camelCase(fkProp.propName));
-    }
-
+    for (const rel of resolved.local) names.add(rel.propertyName);
+    for (const rel of resolved.inverse) names.add(rel.propertyName);
     return Array.from(names);
-}
-
-function updateRelations(jsonSchemaMap: { [key: string]: types.jsonSchema }, jsonSchema: types.jsonSchema): { [key: string]: types.jsonSchema } {
-
-    Object.keys(jsonSchema.properties).forEach((key) => {
-        const props = jsonSchema.properties[key];
-        const fkConfig = props["x-foreignKey"];
-
-        if (fkConfig) {
-            const interfaceName = utils.common.pascalCase(jsonSchema["x-documentConfig"].documentName);
-            const propsName = utils.common.camelCase(jsonSchema["x-documentConfig"].documentName);
-            
-            if (!jsonSchemaMap[fkConfig.schemaName]?.interface) {
-                jsonSchemaMap[fkConfig.schemaName].interface = { fkProps: [] };
-            }
-            
-            jsonSchemaMap[fkConfig.schemaName].interface?.fkProps.push({
-                propName: propsName,
-                interfaceName: interfaceName,
-                relationType: fkConfig.relationType === types.DbRelationType.ManyToOne
-                    ? types.DbRelationType.OneToMany
-                    : types.DbRelationType.OneToOne,
-                imports: [],
-            });
-        }
-    });
-    return jsonSchemaMap;
 }

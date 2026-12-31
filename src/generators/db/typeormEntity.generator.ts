@@ -4,6 +4,7 @@ import typeormEntityTemplate from "./typeormEntity.template";
 import * as types from "../../types/types";
 import * as typeormModel from "../../types/typeormModel";
 import { isVexDefaultKeyword } from "../../preprocess/auditFields";
+import { resolveEnumNameMap, resolveRelationsMap, ResolvedRelation } from "../../utils/naming";
 
 function isEnum(props: types.jsonSchemaPropsItem): boolean {
     return props.enum !== undefined && Array.isArray(props.enum) && props.enum.every(v => typeof v === "string");
@@ -94,6 +95,7 @@ function mapPropToColumnDef(
     prop: types.jsonSchemaPropsItem,
     requiredFields: string[],
     singleFieldUniques: Set<string>,
+    enumName?: string,
 ): typeormModel.ColumnDef {
     const isPrimary = prop["x-format"] === types.xFormatType.Primary || prop["x-format"] === types.xFormatType.PrimaryUUID;
     const isenum    = isEnum(prop);
@@ -104,7 +106,7 @@ function mapPropToColumnDef(
 
     return {
         name:    key,
-        tsType:  isPrimary ? "string" : isenum ? utils.common.pascalCase(key) + "Enum" : jsonTypeToTs(prop),
+        tsType:  isPrimary ? "string" : isenum ? (enumName ?? utils.common.pascalCase(key) + "Enum") : jsonTypeToTs(prop),
         dbType,
         isPrimary,
         isGenerated: isPrimary || Boolean(prop["x-format"] && [types.xFormatType.UUID, types.xFormatType.UnixTimestamp].includes(prop["x-format"] as types.xFormatType)),
@@ -122,66 +124,49 @@ function mapPropToColumnDef(
         precision:      prop.precision,
         scale:          prop.scale,
         enumValues:     isenum ? prop.enum : undefined,
-        enumName:       isenum ? utils.common.pascalCase(key) + "Enum" : undefined,
+        enumName:       isenum ? (enumName ?? utils.common.pascalCase(key) + "Enum") : undefined,
         // a reserved keyword is a write-time rule, never a SQL default — the adapter owns the value
         defaultValue:   isVexDefaultKeyword(prop.default) ? undefined : prop.default,
     };
 }
 
 function buildLocalRelations(
-    props: Record<string, types.jsonSchemaPropsItem>,
+    resolvedLocals: ResolvedRelation[],
     documentName: string,
     schemaByName: Map<string, string | undefined>,
 ): typeormModel.ManyToOneRelation[] {
     const localSchema = schemaByName.get(documentName);
-    return (Object.keys(props) as string[])
-        .filter(key => !!props[key]["x-foreignKey"])
-        .map(key => {
-            const fk = props[key]["x-foreignKey"]!;
-            // PostgreSQL foreign keys work across schemas, but the generated DDL and the
-            // migration story assume one schema per relation — report it instead of hiding it
-            if ((schemaByName.get(fk.schemaName) ?? "public") !== (localSchema ?? "public")) {
-                log.warn(
-                    `SQL target: ${documentName}.${key} references "${fk.schemaName}" in another PostgreSQL schema `
-                    + `("${localSchema ?? "public"}" -> "${schemaByName.get(fk.schemaName) ?? "public"}") — cross-schema foreign keys are not supported.`
-                );
-            }
-            return {
-                propertyName: utils.common.camelCase(fk.schemaName),
-                targetType: fk.schemaName,
-                targetEntity: `${fk.schemaName}Entity`,
-                importPath: `./${fk.schemaName}Model.gen`,
-                joinColumnName: key,
-                relationType: fk.relationType,
-            };
-        });
+    return resolvedLocals.map(rel => {
+        // PostgreSQL foreign keys work across schemas, but the generated DDL and the
+        // migration story assume one schema per relation — report it instead of hiding it
+        if ((schemaByName.get(rel.targetDoc) ?? "public") !== (localSchema ?? "public")) {
+            log.warn(
+                `SQL target: ${documentName}.${rel.joinColumnName} references "${rel.targetDoc}" in another PostgreSQL schema `
+                + `("${localSchema ?? "public"}" -> "${schemaByName.get(rel.targetDoc) ?? "public"}") — cross-schema foreign keys are not supported.`
+            );
+        }
+        return {
+            propertyName: rel.propertyName,
+            targetType: rel.targetDoc,
+            targetEntity: `${rel.targetDoc}Entity`,
+            importPath: `./${rel.targetDoc}Model.gen`,
+            joinColumnName: rel.joinColumnName,
+            relationType: rel.relationType,
+        };
+    });
 }
 
-function buildForeignRelations(documentName: string, allSchemas: types.jsonSchema[]): typeormModel.OneToManyRelation[] {
-    const relations: typeormModel.OneToManyRelation[] = [];
-    for (const schema of allSchemas) {
-        const otherDocName = schema["x-documentConfig"].documentName;
-        if (otherDocName === documentName) continue;
-        const otherProps = schema.properties || {};
-        for (const key of Object.keys(otherProps)) {
-            const p = otherProps[key] as types.jsonSchemaPropsItem;
-            if (p["x-foreignKey"]?.schemaName === documentName) {
-                const fk = p["x-foreignKey"]!;
-                const inverseRelationType = fk.relationType === types.DbRelationType.ManyToOne
-                    ? types.DbRelationType.OneToMany
-                    : types.DbRelationType.OneToOne;
-                relations.push({
-                    propertyName: `${utils.common.camelCase(otherDocName)}`,
-                    targetType: otherDocName,
-                    targetEntity: `${otherDocName}Entity`,
-                    importPath: `./${otherDocName}Model.gen`,
-                    inversePropertyName: utils.common.camelCase(fk.schemaName),
-                    relationType: inverseRelationType,
-                });
-            }
-        }
-    }
-    return relations;
+function buildForeignRelations(
+    resolvedInverses: ResolvedRelation[],
+): typeormModel.OneToManyRelation[] {
+    return resolvedInverses.map(rel => ({
+        propertyName: rel.propertyName,
+        targetType: rel.sourceDoc,
+        targetEntity: `${rel.sourceDoc}Entity`,
+        importPath: `./${rel.sourceDoc}Model.gen`,
+        inversePropertyName: rel.inversePropertyName,
+        relationType: rel.relationType,
+    }));
 }
 
 export async function compile(options: {
@@ -202,18 +187,24 @@ export async function compile(options: {
 
     log.process(`TypeORM Entity : ${documentName}`);
 
+    const enumNameMap = resolveEnumNameMap(options.allSchemas);
+    const relationsMap = resolveRelationsMap(options.allSchemas);
+    const docRelations = relationsMap.get(documentName) ?? { local: [], inverse: [] };
+
     const props = schema.properties || {};
     const singleFieldUniques = new Set(
         uniqueIndexes.filter(idx => idx.length === 1).map(idx => idx[0])
     );
-    const columns: typeormModel.ColumnDef[] = Object.keys(props).map(key => mapPropToColumnDef(key, props[key], requiredFields, singleFieldUniques));
+    const columns: typeormModel.ColumnDef[] = Object.keys(props).map(key =>
+        mapPropToColumnDef(key, props[key], requiredFields, singleFieldUniques, enumNameMap.get(`${documentName}.${key}`))
+    );
 
     if (!columns.find(c => c.isPrimary)) {
         columns.unshift({ name: "_id", tsType: "string", dbType: "uuid", isPrimary: true, isGenerated: true, nullable: false, isIndex: false, isNested: false, isArray: false });
     }   
 
-    const localRelations = buildLocalRelations(props, documentName, schemaByName);
-    const foreignRelations = buildForeignRelations(documentName, options.allSchemas);
+    const localRelations = buildLocalRelations(docRelations.local, documentName, schemaByName);
+    const foreignRelations = buildForeignRelations(docRelations.inverse);
     const manyToOneRelations = localRelations.filter(r => r.relationType === "many-to-one");
     const oneToManyRelations = foreignRelations.filter(r => r.relationType === "one-to-many");
     const oneToOneRelations = [

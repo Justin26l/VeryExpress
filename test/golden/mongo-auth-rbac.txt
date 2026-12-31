@@ -4908,7 +4908,7 @@ import { UserWithRelations } from "./User.gen";
 export interface UserRole {
     _id?: string;
     userId: string;
-    role: RoleEnum;
+    role: UserRoleRoleEnum;
 }
 
 /** Full DB relations — internal use only, no whitelist restriction */
@@ -4927,7 +4927,7 @@ export interface UserRoleApiRelations {
 
 export type UserRoleWithApiRelations = UserRole & UserRoleApiRelations;
 
-export enum RoleEnum {
+export enum UserRoleRoleEnum {
     visitor = "visitor",
     member = "member",
     admin = "admin"
