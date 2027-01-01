@@ -4,6 +4,7 @@ import path from "path";
 import { describe, it, expect } from "vitest";
 import { resolveEnumNameMap, resolveRelationsMap, shortHash } from "~/utils/naming";
 import * as interfaceGen from "~/generators/interface/generator";
+import * as typeormEntityGen from "~/generators/db/typeormEntity.generator";
 import * as types from "~/types/types";
 
 function makeSchema(
@@ -58,6 +59,30 @@ describe("resolveEnumNameMap", () => {
         expect(mapAB.get("Invoice.status")).toBe(`SharedStatus_${shortHash("Invoice.status")}`);
         expect(mapAB.get("Order.status")).toBe(mapBA.get("Order.status"));
         expect(mapAB.get("Invoice.status")).toBe(mapBA.get("Invoice.status"));
+    });
+
+    it("resolves array items.enum with default name and x-enumName on items", () => {
+        const contact = makeSchema("Contact", {
+            roles: {
+                type: "array",
+                items: {
+                    type: "string",
+                    enum: ["customer", "supplier", "employee"],
+                },
+            },
+            tags: {
+                type: "array",
+                items: {
+                    type: "string",
+                    enum: ["vip", "lead"],
+                    "x-enumName": "ContactTag",
+                },
+            },
+        });
+
+        const map = resolveEnumNameMap([contact]);
+        expect(map.get("Contact.roles")).toBe("ContactRolesEnum");
+        expect(map.get("Contact.tags")).toBe("ContactTag");
     });
 });
 
@@ -234,6 +259,55 @@ describe("interfaceGen Payload interface", () => {
             expect(payloadBlock).not.toContain("_id");
             expect(payloadBlock).not.toContain("createdAt");
             expect(payloadBlock).not.toContain("updatedAt");
+        }
+        finally {
+            fs.rmSync(tmpDir, { recursive: true, force: true });
+        }
+    });
+
+    it("emits named enum for array items.enum in interface, Payload, and TypeORM entity", async () => {
+        const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "vex-array-enum-test-"));
+        const interfacePath = path.join(tmpDir, "Contact.gen.ts");
+
+        const schema = makeSchema("Contact", {
+            _id: { type: "string", "x-format": "PrimaryUUID" },
+            roles: {
+                type: "array",
+                items: {
+                    type: "string",
+                    enum: ["customer", "supplier", "employee"],
+                },
+            },
+            createdAt: { type: "string", "x-format": "Timestamp", default: "onCreateTimestamp" },
+        });
+        schema.required = ["roles"];
+
+        try {
+            await interfaceGen.compile(schema, interfacePath, undefined, [schema]);
+            const interfaceContent = fs.readFileSync(interfacePath, "utf8");
+
+            expect(interfaceContent).toContain("export enum ContactRolesEnum {");
+            expect(interfaceContent).toContain("roles: ContactRolesEnum[];");
+            expect(interfaceContent).not.toContain('("customer" | "supplier" | "employee")[]');
+
+            const payloadBlock = interfaceContent.slice(interfaceContent.indexOf("export interface PayloadContact {"));
+            expect(payloadBlock).toContain("roles: ContactRolesEnum[];");
+
+            await typeormEntityGen.compile({
+                jsonSchema: schema,
+                outDir: tmpDir,
+                compilerOptions: {} as types.compilerOptions,
+                allSchemas: [schema],
+            });
+            const modelContent = fs.readFileSync(path.join(tmpDir, "ContactModel.gen.ts"), "utf8");
+
+            expect(modelContent).toContain('import { Contact, ContactRolesEnum } from "./../_types/Contact.gen";');
+            expect(modelContent).not.toContain("ContactRolesEnum[] }");
+            expect(modelContent).toContain('type: "enum"');
+            expect(modelContent).toContain('enum: ["customer","supplier","employee"]');
+            expect(modelContent).toContain('enumName: "ContactRolesEnum"');
+            expect(modelContent).toContain("array: true");
+            expect(modelContent).toContain("roles!: ContactRolesEnum[];");
         }
         finally {
             fs.rmSync(tmpDir, { recursive: true, force: true });

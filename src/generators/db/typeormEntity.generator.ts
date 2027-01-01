@@ -7,7 +7,16 @@ import { isVexDefaultKeyword } from "../../preprocess/auditFields";
 import { resolveEnumNameMap, resolveRelationsMap, ResolvedRelation } from "../../utils/naming";
 
 function isEnum(props: types.jsonSchemaPropsItem): boolean {
-    return props.enum !== undefined && Array.isArray(props.enum) && props.enum.every(v => typeof v === "string");
+    return props.enum !== undefined && Array.isArray(props.enum) && props.enum.length > 0 && props.enum.every(v => typeof v === "string");
+}
+
+function getArrayItemEnum(prop: types.jsonSchemaPropsItem): string[] | undefined {
+    if (prop.type !== "array") return undefined;
+    const items = prop.items as types.jsonSchemaPropsItem | undefined;
+    if (items && Array.isArray(items.enum) && items.enum.length > 0 && items.enum.every(v => typeof v === "string")) {
+        return items.enum;
+    }
+    return undefined;
 }
 
 function jsonTypeToTs(prop: types.jsonSchemaPropsItem): string {
@@ -58,7 +67,7 @@ function resolveStringDbType(prop: types.jsonSchemaPropsItem): string {
 }
 
 function resolveDbType(prop: types.jsonSchemaPropsItem): string {
-    if (isEnum(prop)) return "enum";
+    if (isEnum(prop) || getArrayItemEnum(prop)) return "enum";
     const xFormat = prop["x-format"];
     if (xFormat && X_FORMAT_DB_TYPE[xFormat]) return X_FORMAT_DB_TYPE[xFormat];
     switch (prop.type) {
@@ -98,33 +107,36 @@ function mapPropToColumnDef(
     enumName?: string,
 ): typeormModel.ColumnDef {
     const isPrimary = prop["x-format"] === types.xFormatType.Primary || prop["x-format"] === types.xFormatType.PrimaryUUID;
-    const isenum    = isEnum(prop);
-    const nullable  = !requiredFields.includes(key) && !isPrimary;
-    const dbType    = resolveDbType(prop);
+    const isenum = isEnum(prop);
+    const arrayItemEnum = getArrayItemEnum(prop);
+    const resolvedEnumValues = isenum ? prop.enum : arrayItemEnum;
+    const resolvedEnumName = resolvedEnumValues ? (enumName ?? utils.common.pascalCase(key) + "Enum") : undefined;
+    const nullable = !requiredFields.includes(key) && !isPrimary;
+    const dbType = resolveDbType(prop);
 
     const isNumeric = isNumericDbType(dbType);
 
     return {
-        name:    key,
-        tsType:  isPrimary ? "string" : isenum ? (enumName ?? utils.common.pascalCase(key) + "Enum") : jsonTypeToTs(prop),
+        name: key,
+        tsType: isPrimary ? "string" : isenum ? resolvedEnumName! : arrayItemEnum ? `${resolvedEnumName!}[]` : jsonTypeToTs(prop),
         dbType,
         isPrimary,
         isGenerated: isPrimary || Boolean(prop["x-format"] && [types.xFormatType.UUID, types.xFormatType.UnixTimestamp].includes(prop["x-format"] as types.xFormatType)),
-        isIndex:  prop.index === true,
+        isIndex: prop.index === true,
         isUnique: singleFieldUniques.has(key),
         isNested: prop.type === "object" || prop.type === "array",
-        isArray:  prop.type === "array",
+        isArray: prop.type === "array",
         needsBigintTransformer: dbType === "bigint",
         needsTimestampTransformer: dbType === "timestamptz",
         needsBase64Transformer: dbType === "bytea",
         unsigned: isNumeric && prop.minimum !== undefined && prop.minimum >= 0 ? true : undefined,
         nullable,
-        comment:        prop.description,
-        length:         resolveColumnLength(prop, dbType),
-        precision:      prop.precision,
-        scale:          prop.scale,
-        enumValues:     isenum ? prop.enum : undefined,
-        enumName:       isenum ? (enumName ?? utils.common.pascalCase(key) + "Enum") : undefined,
+        comment: prop.description,
+        length: resolveColumnLength(prop, dbType),
+        precision: prop.precision,
+        scale: prop.scale,
+        enumValues: resolvedEnumValues,
+        enumName: resolvedEnumName,
         // a reserved keyword is a write-time rule, never a SQL default — the adapter owns the value
         defaultValue:   isVexDefaultKeyword(prop.default) ? undefined : prop.default,
     };

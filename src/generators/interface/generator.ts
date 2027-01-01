@@ -190,14 +190,21 @@ function appendEnumDeclarations(
 
     for (const key of Object.keys(jsonSchema.properties ?? {})) {
         const prop = jsonSchema.properties[key];
-        if (!prop.enum || !Array.isArray(prop.enum)) continue;
+        const items = prop.type === "array" ? (prop.items as types.jsonSchemaPropsItem | undefined) : undefined;
+        const isScalarEnum = Array.isArray(prop.enum) && prop.enum.length > 0 && prop.enum.every(v => typeof v === "string");
+        const isArrayEnum = !isScalarEnum && Array.isArray(items?.enum) && items.enum.length > 0 && items.enum.every(v => typeof v === "string");
+        if (!isScalarEnum && !isArrayEnum) continue;
 
+        const enumValues: string[] = isScalarEnum ? prop.enum : items!.enum;
         const enumName = enumNameMap.get(`${documentName}.${key}`)!;
-        const enumBody = prop.enum.map((v: string) => `    ${v} = "${v}"`).join(",\n");
+        const enumBody = enumValues.map((v: string) => `    ${v} = "${v}"`).join(",\n");
         const enumDeclaration = `export enum ${enumName} {\n${enumBody}\n}`;
 
-        const unionType = prop.enum.map((v: string) => `"${v}"`).join(" | ");
-        updatedInterface = updatedInterface.replace(new RegExp(`(\\s+${key}\\??: )${unionType.replace(/[|"]/g, "\\$&")};`, "g"), `$1${enumName};`);
+        const escapedUnion = enumValues.map((v: string) => `"${v}"`).join(" | ").replace(/[|"]/g, "\\$&");
+        const pattern = isArrayEnum
+            ? new RegExp(`(\\s+${key}\\??: )(?:\\(${escapedUnion}\\)|${escapedUnion})\\[\\];`, "g")
+            : new RegExp(`(\\s+${key}\\??: )${escapedUnion};`, "g");
+        updatedInterface = updatedInterface.replace(pattern, isArrayEnum ? `$1${enumName}[];` : `$1${enumName};`);
 
         if (!updatedInterface.includes(`export enum ${enumName}`)) {
             updatedInterface = updatedInterface.replace(/\s+$/, "") + "\n\n" + enumDeclaration + "\n";

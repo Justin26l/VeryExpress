@@ -116,7 +116,8 @@ export default function typeormEntityTemplate(options: {
     // enum types are defined in the _types file and re-exported; collect import names
     const enumImports = options.columns
         .filter(col => col.enumValues)
-        .map(col => col.tsType);
+        .map(col => col.tsType.replace(/\[\]$/, ""))
+        .filter((v, i, a) => a.indexOf(v) === i);
 
     const columnDecorators = options.columns.map(col => {
         const decorators: string[] = [];

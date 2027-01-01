@@ -5,9 +5,19 @@
         "..": {
           "..": {
             "tmp": {
-              "vex-payload-test-VJrFWi": {
+              "vex-payload-test-dkEAzT": {
                 "JournalEntry.gen.ts": {
-                  "lastWriteVersion": "0.12.3",
+                  "lastWriteVersion": "0.12.4",
+                  "allowOverwrite": true
+                }
+              },
+              "vex-array-enum-test-klTo9w": {
+                "Contact.gen.ts": {
+                  "lastWriteVersion": "0.12.4",
+                  "allowOverwrite": true
+                },
+                "ContactModel.gen.ts": {
+                  "lastWriteVersion": "0.12.4",
                   "allowOverwrite": true
                 }
               }

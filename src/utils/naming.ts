@@ -13,12 +13,27 @@ export function shortHash(input: string): string {
     return crypto.createHash("sha256").update(input).digest("hex").slice(0, 6);
 }
 
+function isStringEnumArray(values: unknown): values is string[] {
+    return Array.isArray(values) && values.length > 0 && values.every(v => typeof v === "string");
+}
+
+function getPropEnumValues(prop: types.jsonSchemaPropsItem | undefined): string[] | undefined {
+    if (!prop) return undefined;
+    if (isStringEnumArray(prop.enum)) return prop.enum;
+    if (prop.type === "array") {
+        const items = prop.items as types.jsonSchemaPropsItem | undefined;
+        if (items && isStringEnumArray(items.enum)) return items.enum;
+    }
+    return undefined;
+}
+
 export function resolveDefaultEnumName(
     documentName: string,
     fieldName: string,
     prop: types.jsonSchemaPropsItem,
 ): string {
-    const custom = prop["x-enumName"];
+    const items = prop.type === "array" ? (prop.items as types.jsonSchemaPropsItem | undefined) : undefined;
+    const custom = prop["x-enumName"] ?? items?.["x-enumName"];
     if (typeof custom === "string" && custom.trim().length > 0) {
         return custom.trim();
     }
@@ -40,7 +55,7 @@ export function resolveEnumNameMap(allSchemas: types.jsonSchema[]): Map<string, 
         const props = schema.properties ?? {};
         for (const fieldName of Object.keys(props)) {
             const prop = props[fieldName];
-            if (!Array.isArray(prop?.enum)) continue;
+            if (!getPropEnumValues(prop)) continue;
             const name = resolveDefaultEnumName(docName, fieldName, prop);
             const key = `${docName}.${fieldName}`;
             rawEntries.push({ key, name });
