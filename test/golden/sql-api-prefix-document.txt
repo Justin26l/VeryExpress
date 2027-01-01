@@ -2385,7 +2385,10 @@ export interface MenuItemApiRelations {
 export type MenuItemWithApiRelations = MenuItem & MenuItemApiRelations;
 
 /** Request body for create / put / patch — server-managed fields are not accepted from the client */
-export type PayloadMenuItem = Omit<MenuItem, "_id">;
+export interface PayloadMenuItem {
+    name: string;
+    price?: number;
+}
 
 ===== out/src/system/_types/Task.gen.ts =====
 /**
@@ -2414,7 +2417,10 @@ export interface TaskApiRelations {
 export type TaskWithApiRelations = Task & TaskApiRelations;
 
 /** Request body for create / put / patch — server-managed fields are not accepted from the client */
-export type PayloadTask = Omit<Task, "_id">;
+export interface PayloadTask {
+    title: string;
+    done?: boolean;
+}
 
 ===== out/src/system/_types/vex/index.ts =====
 export * from "./VexRepository.gen";

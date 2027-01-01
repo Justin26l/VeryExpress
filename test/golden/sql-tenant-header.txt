@@ -2552,7 +2552,9 @@ export interface ProjectApiRelations {
 export type ProjectWithApiRelations = Project & ProjectApiRelations;
 
 /** Request body for create / put / patch — server-managed fields are not accepted from the client */
-export type PayloadProject = Omit<Project, "tenantId" | "_id">;
+export interface PayloadProject {
+    title: string;
+}
 
 ===== out/src/system/_types/User.gen.ts =====
 /**
@@ -2591,7 +2593,13 @@ export interface UserApiRelations {
 export type UserWithApiRelations = User & UserApiRelations;
 
 /** Request body for create / put / patch — server-managed fields are not accepted from the client */
-export type PayloadUser = Omit<User, "createdAt" | "updatedAt" | "updatedBy" | "deleted" | "_id">;
+export interface PayloadUser {
+    email?: string;
+    name: string;
+    active: boolean;
+    locale?: string;
+    profileErrors?: string;
+}
 
 ===== out/src/system/_types/vex/index.ts =====
 export * from "./VexRepository.gen";

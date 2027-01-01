@@ -2321,7 +2321,10 @@ export interface TaskApiRelations {
 export type TaskWithApiRelations = Task & TaskApiRelations;
 
 /** Request body for create / put / patch — server-managed fields are not accepted from the client */
-export type PayloadTask = Omit<Task, "createdAt" | "_id">;
+export interface PayloadTask {
+    title: string;
+    ownerId?: string;
+}
 
 ===== out/src/system/_types/vex/index.ts =====
 export * from "./VexRepository.gen";

@@ -1,5 +1,9 @@
+import fs from "fs";
+import os from "os";
+import path from "path";
 import { describe, it, expect } from "vitest";
 import { resolveEnumNameMap, resolveRelationsMap, shortHash } from "~/utils/naming";
+import * as interfaceGen from "~/generators/interface/generator";
 import * as types from "~/types/types";
 
 function makeSchema(
@@ -202,5 +206,37 @@ describe("resolveRelationsMap", () => {
         expect(alphaInverse.propertyName).toBe(`beta_${shortHash("Beta.alphaId:inverse")}`);
         expect(betaInverse.inversePropertyName).toBe(alphaLocal.propertyName);
         expect(betaLocal.inversePropertyName).toBe(alphaInverse.propertyName);
+    });
+});
+
+describe("interfaceGen Payload interface", () => {
+    it("emits standalone Payload interface without Omit and reuses enum type", async () => {
+        const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "vex-payload-test-"));
+        const outPath = path.join(tmpDir, "JournalEntry.gen.ts");
+
+        const schema = makeSchema("JournalEntry", {
+            _id: { type: "string", "x-format": "PrimaryUUID" },
+            status: { type: "string", enum: ["draft", "posted"] },
+            createdAt: { type: "string", "x-format": "Timestamp", default: "onCreateTimestamp" },
+            updatedAt: { type: "string", "x-format": "Timestamp", default: "onUpdateTimestamp" },
+        });
+        schema.required = ["status"];
+
+        try {
+            await interfaceGen.compile(schema, outPath, undefined, [schema]);
+            const content = fs.readFileSync(outPath, "utf8");
+
+            expect(content).toContain("export interface PayloadJournalEntry {");
+            expect(content).not.toContain("Omit<JournalEntry");
+            expect(content).toContain("export enum JournalEntryStatusEnum {");
+            const payloadBlock = content.slice(content.indexOf("export interface PayloadJournalEntry {"));
+            expect(payloadBlock).toContain("status: JournalEntryStatusEnum;");
+            expect(payloadBlock).not.toContain("_id");
+            expect(payloadBlock).not.toContain("createdAt");
+            expect(payloadBlock).not.toContain("updatedAt");
+        }
+        finally {
+            fs.rmSync(tmpDir, { recursive: true, force: true });
+        }
     });
 });

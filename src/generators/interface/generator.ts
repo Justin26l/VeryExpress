@@ -5,6 +5,28 @@ import * as types from "~/types/types";
 import { collectRequestManagedFields } from "~/preprocess/auditFields";
 import { resolveEnumNameMap, resolveRelationsMap } from "~/utils/naming";
 
+const JSON_TO_TS_OPTIONS: Partial<jsonToTypescript.Options> = {
+    $refOptions: {},
+    additionalProperties: false, // TODO: default to empty schema (as per spec) instead
+    bannerComment: "",
+    declareExternallyReferenced: true,
+    enableConstEnums: true,
+    format: true,
+    ignoreMinAndMaxItems: true,
+    strictIndexSignatures: false,
+    style: {
+        bracketSpacing: false,
+        printWidth: 120,
+        semi: true,
+        singleQuote: false,
+        tabWidth: 4,
+        trailingComma: "none",
+        useTabs: false,
+    },
+    unreachableDefinitions: false,
+    unknownAny: true,
+};
+
 export async function compile(
     jsonSchema: types.jsonSchema, 
     outputPath: string,
@@ -21,64 +43,60 @@ export async function compile(
     );
 
     const content = await jsonToTypescript
-        .compile(
-            jsonSchema as jsonToTypescript.JSONSchema, 
-            title, 
-            {
-                $refOptions: {},
-                additionalProperties: false, // TODO: default to empty schema (as per spec) instead
-                bannerComment: "",
-                declareExternallyReferenced: true,
-                enableConstEnums: true,
-                format: true,
-                ignoreMinAndMaxItems: true,
-                strictIndexSignatures: false,
-                style: {
-                    bracketSpacing: false,
-                    printWidth: 120,
-                    semi: true,
-                    singleQuote: false,
-                    tabWidth: 4,
-                    trailingComma: "none",
-                    useTabs: false,
-                },
-                unreachableDefinitions: false,
-                unknownAny: true,
-            }
-        )
+        .compile(jsonSchema as jsonToTypescript.JSONSchema, title, JSON_TO_TS_OPTIONS)
         .then(interfaceString => applyFkToInterface(interfaceString, jsonSchema, allSchemas))
-        .then(interfaceString => appendEnumDeclarations(interfaceString, jsonSchema, allSchemas))
-        .then(interfaceString => appendPayloadType(interfaceString, jsonSchema, requestManagedFields));
+        .then(interfaceString => appendPayloadType(interfaceString, jsonSchema, requestManagedFields))
+        .then(interfaceString => appendEnumDeclarations(interfaceString, jsonSchema, allSchemas));
 
     utils.common.writeFile(title, outputPath, "// {{headerComment}}\n" + content);
     return;
 }
 
 /**
- * Emit the request-body alias for a document.
+ * Emit the request-body interface for a document.
  *
  * `Payload{Doc}` is what the controllers accept on POST / PUT / PATCH. Framework-managed fields
  * (reserved `default` keywords, and the primary key unless the app allows clients to set it) are
  * omitted, so the generated OpenAPI request schema does not advertise fields the server strips
  * or overwrites — while the response type keeps them, since clients must still read them.
  *
- * A named alias is deliberate: tsoa parses `Omit<T, 'k'>` when it is declared as its own type.
+ * Emitted as a standalone `export interface` rather than `Omit<T, K>` so tsoa generates a clean
+ * `Payload{Doc}` OpenAPI schema instead of `Pick_T.Exclude_keyofT.a-or-b__`.
  */
-function appendPayloadType(
+async function appendPayloadType(
     interfaceString: string,
     jsonSchema: types.jsonSchema,
     requestManagedFields: string[],
-): string {
+): Promise<string> {
     if (requestManagedFields.length === 0) return interfaceString;
 
     const interfaceName = interfaceString.match(/export interface (\w+)/)?.[1];
     if (!interfaceName) return interfaceString;
 
-    const omitted = requestManagedFields.map(field => `"${field}"`).join(" | ");
+    const omittedSet = new Set(requestManagedFields);
+    const filteredProps: Record<string, types.jsonSchemaPropsItem> = {};
+    for (const [key, value] of Object.entries(jsonSchema.properties ?? {})) {
+        if (!omittedSet.has(key)) filteredProps[key] = value;
+    }
+
+    const payloadSchema: Record<string, unknown> = {
+        ...jsonSchema,
+        title: undefined,
+        properties: filteredProps,
+        required: Array.isArray(jsonSchema.required)
+            ? jsonSchema.required.filter((field) => !omittedSet.has(field))
+            : undefined,
+    };
+
+    const payloadInterface = await jsonToTypescript.compile(
+        payloadSchema as jsonToTypescript.JSONSchema,
+        `Payload${interfaceName}`,
+        JSON_TO_TS_OPTIONS,
+    );
 
     return interfaceString.replace(/\s+$/, "") + "\n\n" +
         `/** Request body for create / put / patch — server-managed fields are not accepted from the client */\n` +
-        `export type Payload${interfaceName} = Omit<${interfaceName}, ${omitted}>;\n`;
+        payloadInterface.trim() + "\n";
 }
 
 function applyFkToInterface(
@@ -179,7 +197,7 @@ function appendEnumDeclarations(
         const enumDeclaration = `export enum ${enumName} {\n${enumBody}\n}`;
 
         const unionType = prop.enum.map((v: string) => `"${v}"`).join(" | ");
-        updatedInterface = updatedInterface.replace(new RegExp(`(\\s+${key}\\??: )${unionType.replace(/[|"]/g, "\\$&")};`), `$1${enumName};`);
+        updatedInterface = updatedInterface.replace(new RegExp(`(\\s+${key}\\??: )${unionType.replace(/[|"]/g, "\\$&")};`, "g"), `$1${enumName};`);
 
         if (!updatedInterface.includes(`export enum ${enumName}`)) {
             updatedInterface = updatedInterface.replace(/\s+$/, "") + "\n\n" + enumDeclaration + "\n";

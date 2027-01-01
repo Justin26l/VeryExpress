@@ -5790,7 +5790,10 @@ export interface ProjectApiRelations {
 export type ProjectWithApiRelations = Project & ProjectApiRelations;
 
 /** Request body for create / put / patch — server-managed fields are not accepted from the client */
-export type PayloadProject = Omit<Project, "tenantId" | "ownerId" | "_id">;
+export interface PayloadProject {
+    userId?: string;
+    title: string;
+}
 
 ===== out/src/system/_types/Session.gen.ts =====
 /**
@@ -5827,7 +5830,15 @@ export interface SessionApiRelations {
 export type SessionWithApiRelations = Session & SessionApiRelations;
 
 /** Request body for create / put / patch — server-managed fields are not accepted from the client */
-export type PayloadSession = Omit<Session, "_id">;
+export interface PayloadSession {
+    sessionCode?: string;
+    provider: string;
+    userId: string;
+    /**
+     * expired time in unix timestamp format (ms)
+     */
+    expired: number;
+}
 
 ===== out/src/system/_types/Tenant.gen.ts =====
 /**
@@ -5858,7 +5869,12 @@ export interface TenantApiRelations {
 export type TenantWithApiRelations = Tenant & TenantApiRelations;
 
 /** Request body for create / put / patch — server-managed fields are not accepted from the client */
-export type PayloadTenant = Omit<Tenant, "_id">;
+export interface PayloadTenant {
+    /**
+     * Display name. Optional; the module never reads it.
+     */
+    name?: string;
+}
 
 ===== out/src/system/_types/TenantList.gen.ts =====
 /**
@@ -5922,7 +5938,13 @@ export interface UserApiRelations {
 export type UserWithApiRelations = User & UserApiRelations;
 
 /** Request body for create / put / patch — server-managed fields are not accepted from the client */
-export type PayloadUser = Omit<User, "createdAt" | "updatedAt" | "updatedBy" | "deleted" | "_id">;
+export interface PayloadUser {
+    email?: string;
+    name: string;
+    active: boolean;
+    locale?: string;
+    profileErrors?: string;
+}
 
 ===== out/src/system/_types/UserAuthProfiles.gen.ts =====
 /**
@@ -5964,7 +5986,20 @@ export interface UserAuthProfilesApiRelations {
 export type UserAuthProfilesWithApiRelations = UserAuthProfiles & UserAuthProfilesApiRelations;
 
 /** Request body for create / put / patch — server-managed fields are not accepted from the client */
-export type PayloadUserAuthProfiles = Omit<UserAuthProfiles, "_id">;
+export interface PayloadUserAuthProfiles {
+    userId?: string;
+    /**
+     * Namespace label of the identity source: an upstream IdP ("google"), a broker ("firebase"), or vex's own password path ("local"). The value "local" is reserved.
+     */
+    provider?: string;
+    /**
+     * External subject within `provider`'s namespace. With `provider` it forms the account-linking key and the composite unique index. NULL for provider="local". This is the subject (an OIDC `sub` or a broker user id), never a token.
+     */
+    providerUserId?: string;
+    email?: string;
+    username?: string;
+    password?: string;
+}
 
 ===== out/src/system/_types/UserLog.gen.ts =====
 /**
@@ -5995,7 +6030,10 @@ export interface UserLogApiRelations {
 export type UserLogWithApiRelations = UserLog & UserLogApiRelations;
 
 /** Request body for create / put / patch — server-managed fields are not accepted from the client */
-export type PayloadUserLog = Omit<UserLog, "deleted" | "tenantId" | "_id">;
+export interface PayloadUserLog {
+    userId: string;
+    text?: string;
+}
 
 ===== out/src/system/_types/UserNote.gen.ts =====
 /**
@@ -6024,7 +6062,10 @@ export interface UserNoteApiRelations {
 export type UserNoteWithApiRelations = UserNote & UserNoteApiRelations;
 
 /** Request body for create / put / patch — server-managed fields are not accepted from the client */
-export type PayloadUserNote = Omit<UserNote, "_id">;
+export interface PayloadUserNote {
+    userId: string;
+    text?: string;
+}
 
 ===== out/src/system/_types/UserRole.gen.ts =====
 /**
@@ -6055,14 +6096,17 @@ export interface UserRoleApiRelations {
 
 export type UserRoleWithApiRelations = UserRole & UserRoleApiRelations;
 
+/** Request body for create / put / patch — server-managed fields are not accepted from the client */
+export interface PayloadUserRole {
+    userId: string;
+    role: UserRoleRoleEnum;
+}
+
 export enum UserRoleRoleEnum {
     visitor = "visitor",
     member = "member",
     admin = "admin"
 }
-
-/** Request body for create / put / patch — server-managed fields are not accepted from the client */
-export type PayloadUserRole = Omit<UserRole, "_id">;
 
 ===== out/src/system/_types/UserTenant.gen.ts =====
 /**
@@ -6097,7 +6141,16 @@ export interface UserTenantApiRelations {
 export type UserTenantWithApiRelations = UserTenant & UserTenantApiRelations;
 
 /** Request body for create / put / patch — server-managed fields are not accepted from the client */
-export type PayloadUserTenant = Omit<UserTenant, "_id">;
+export interface PayloadUserTenant {
+    /**
+     * Identity document id. Managed by TenantService.
+     */
+    userId: string;
+    /**
+     * Tenant id (UUID). Managed by TenantService.
+     */
+    tenantId: string;
+}
 
 ===== out/src/system/_types/vex/index.ts =====
 export * from "./VexRepository.gen";

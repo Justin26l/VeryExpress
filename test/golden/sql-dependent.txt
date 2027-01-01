@@ -437,7 +437,10 @@ export interface NoteApiRelations {
 export type NoteWithApiRelations = Note & NoteApiRelations;
 
 /** Request body for create / put / patch — server-managed fields are not accepted from the client */
-export type PayloadNote = Omit<Note, "createdBy" | "tenantId" | "_id">;
+export interface PayloadNote {
+    title: string;
+    tagId?: string;
+}
 
 ===== out/src/system/_types/SchemaName.gen.ts =====
 /**
@@ -483,4 +486,6 @@ export interface TagApiRelations {
 export type TagWithApiRelations = Tag & TagApiRelations;
 
 /** Request body for create / put / patch — server-managed fields are not accepted from the client */
-export type PayloadTag = Omit<Tag, "_id">;
+export interface PayloadTag {
+    label: string;
+}
